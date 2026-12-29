@@ -68,8 +68,9 @@ async def list_libraries(
     allow = allowed_library_ids(db, user)
     if allow is not None:
         libs = [x for x in libs if x.id in allow]
-    media_result = db.execute(select(MediaItem))
-    items = media_result.scalars().all()
+    media_rows = db.execute(
+        select(MediaItem.id, MediaItem.folder, MediaItem.poster_url)
+    ).all()
     jobs = running_jobs_by_library(db)
 
     out = []
@@ -77,12 +78,12 @@ async def list_libraries(
         npath = _norm(lib.path).lower()
         count = 0
         poster_id = None
-        for item in items:
-            folder = _norm(item.folder or "").lower()
+        for mid, mfolder, mposter in media_rows:
+            folder = _norm(mfolder or "").lower()
             if folder == npath or folder.startswith(npath + os.sep.lower()) or folder.startswith(npath + "/"):
                 count += 1
-                if poster_id is None and item.poster_url:
-                    poster_id = item.id
+                if poster_id is None and mposter:
+                    poster_id = mid
         job = jobs.get(lib.id)
         out.append(_to_out(
             lib, count, poster_id,

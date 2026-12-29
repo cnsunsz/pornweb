@@ -27,6 +27,12 @@ from ..services.subtitles import (
 )
 from ..services.avprobe import probe_file
 from ..services.web_remux import iter_web_remux, ffmpeg_available
+from ..services.artwork_cache import (
+    get_or_build_local as artwork_get_local,
+    get_or_build_remote as artwork_get_remote,
+    cached_file_response as artwork_file_response,
+    invalidate_media_artwork,
+)
 
 router = APIRouter(prefix="/api/media", tags=["media"])
 
@@ -279,7 +285,7 @@ async def get_detail(
     probe = {}
     try:
         video = _resolve_media_video(item, 0)
-        probe = probe_file(video)
+        probe = await asyncio.to_thread(probe_file, video)
     except Exception:
         probe = {}
     _maybe_backfill_duration(db, item, probe)
@@ -363,29 +369,21 @@ async def get_poster(
     item = result.scalar_one_or_none()
     if not item or not item.poster_url:
         raise HTTPException(status_code=404, detail="海报不存在")
-    
-    poster = item.poster_url
-    mime_map = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
-                ".webp": "image/webp", ".bmp": "image/bmp", ".gif": "image/gif"}
+    assert_media_library_access(db, user, item)
 
-    def _image_response(path: str):
-        mt = mime_map.get(Path(path).suffix.lower(), "image/jpeg")
-        return FileResponse(path, media_type=mt,
-                          headers={"Cache-Control": "no-cache, must-revalidate"})
-
-    # If it's a local file path
-    if os.path.isabs(poster) and Path(poster).exists():
-        return _image_response(poster)
-    
-    # If it's a relative path
-    if not poster.startswith("http"):
-        full_path = Path(settings.MEDIA_ROOT) / poster
-        if full_path.exists():
-            return _image_response(str(full_path))
-    
-    # Remote URL (Douban/TMDB): proxy bytes — browser hotlink/redirect often fails
+    poster = item.poster_url.strip()
     if poster.startswith("http"):
+        cached = await artwork_get_remote(
+            poster, "poster", str(media_id), referer=_guess_referer(poster)
+        )
+        if cached:
+            return artwork_file_response(request, cached)
         return await _proxy_remote_image(poster, referer=_guess_referer(poster))
+
+    local_path = Path(poster) if os.path.isabs(poster) else (Path(settings.MEDIA_ROOT) / poster)
+    cached = await artwork_get_local(local_path, "poster", str(media_id), poster)
+    if cached:
+        return artwork_file_response(request, cached)
 
     raise HTTPException(status_code=404, detail="海报文件不存在")
 
@@ -400,26 +398,27 @@ async def get_fanart(
     if not user:
         raise HTTPException(status_code=401, detail="未授权")
     assert_media_access(user)
-    assert_media_library_access(db, user, item)
     result = db.execute(
         select(MediaItem).where(MediaItem.id == media_id)
     )
     item = result.scalar_one_or_none()
     if not item or not item.fanart_url:
         raise HTTPException(status_code=404, detail="背景图不存在")
-    
-    fanart = item.fanart_url
-    
-    if os.path.isabs(fanart) and Path(fanart).exists():
-        return FileResponse(fanart, media_type="image/jpeg")
-    
-    if not fanart.startswith("http"):
-        full_path = Path(settings.MEDIA_ROOT) / fanart
-        if full_path.exists():
-            return FileResponse(str(full_path), media_type="image/jpeg")
-    
+    assert_media_library_access(db, user, item)
+
+    fanart = item.fanart_url.strip()
     if fanart.startswith("http"):
+        cached = await artwork_get_remote(
+            fanart, "fanart", str(media_id), referer=_guess_referer(fanart)
+        )
+        if cached:
+            return artwork_file_response(request, cached)
         return await _proxy_remote_image(fanart, referer=_guess_referer(fanart))
+
+    local_path = Path(fanart) if os.path.isabs(fanart) else (Path(settings.MEDIA_ROOT) / fanart)
+    cached = await artwork_get_local(local_path, "fanart", str(media_id), fanart)
+    if cached:
+        return artwork_file_response(request, cached)
 
     raise HTTPException(status_code=404, detail="背景图不存在")
 
@@ -468,13 +467,13 @@ async def list_subtitles(
     if not user:
         raise HTTPException(status_code=401, detail="未授权")
     assert_media_access(user)
-    assert_media_library_access(db, user, item)
     result = db.execute(select(MediaItem).where(MediaItem.id == media_id))
     item = result.scalar_one_or_none()
     if not item:
         raise HTTPException(status_code=404, detail="媒体不存在")
+    assert_media_library_access(db, user, item)
     video = _resolve_media_video(item, part)
-    tracks = subtitle_list_tracks(video)
+    tracks = await asyncio.to_thread(subtitle_list_tracks, video)
     return SubtitleListResponse(tracks=[SubtitleTrack(**t) for t in tracks])
 
 
@@ -499,13 +498,13 @@ async def get_subtitle_status(
     if not user:
         raise HTTPException(status_code=401, detail="未授权")
     assert_media_access(user)
-    assert_media_library_access(db, user, item)
     result = db.execute(select(MediaItem).where(MediaItem.id == media_id))
     item = result.scalar_one_or_none()
     if not item:
         raise HTTPException(status_code=404, detail="媒体不存在")
+    assert_media_library_access(db, user, item)
     video = _resolve_media_video(item, part)
-    track = subtitle_find_track(video, track_id)
+    track = await asyncio.to_thread(subtitle_find_track, video, track_id)
     if not track:
         raise HTTPException(status_code=404, detail="字幕轨不存在")
     st = await asyncio.to_thread(subtitle_track_status, track)
@@ -526,13 +525,13 @@ async def get_subtitle_track(
     if not user:
         raise HTTPException(status_code=401, detail="未授权")
     assert_media_access(user)
-    assert_media_library_access(db, user, item)
     result = db.execute(select(MediaItem).where(MediaItem.id == media_id))
     item = result.scalar_one_or_none()
     if not item:
         raise HTTPException(status_code=404, detail="媒体不存在")
+    assert_media_library_access(db, user, item)
     video = _resolve_media_video(item, part)
-    track = subtitle_find_track(video, track_id)
+    track = await asyncio.to_thread(subtitle_find_track, video, track_id)
     if not track:
         raise HTTPException(status_code=404, detail="字幕轨不存在")
     if track.get("supported") is False:
@@ -608,6 +607,7 @@ async def stream_media(
     item = result.scalar_one_or_none()
     if not item:
         raise HTTPException(status_code=404, detail="媒体不存在")
+    assert_media_library_access(db, user, item)
 
     chosen = item.file_path
     parts = _parts(item)
@@ -619,11 +619,18 @@ async def stream_media(
         file_path = Path(chosen)
     else:
         file_path = Path(settings.MEDIA_ROOT) / chosen
-    
-    if not file_path.exists():
+
+    def _stat_file(p: Path) -> Optional[int]:
+        try:
+            if not p.exists():
+                return None
+            return p.stat().st_size
+        except OSError:
+            return None
+
+    file_size = await asyncio.to_thread(_stat_file, file_path)
+    if file_size is None:
         raise HTTPException(status_code=404, detail="文件不存在")
-    
-    file_size = file_path.stat().st_size
     ext = file_path.suffix.lower()
     content_type_map = {
         ".mp4": "video/mp4", ".mkv": "video/x-matroska", ".avi": "video/x-msvideo",
@@ -715,14 +722,16 @@ async def stream_media_web(
     item = result.scalar_one_or_none()
     if not item:
         raise HTTPException(status_code=404, detail="媒体不存在")
+    assert_media_library_access(db, user, item)
 
     file_path = _resolve_media_video(item, part)
-    if not file_path.exists():
+    exists = await asyncio.to_thread(file_path.exists)
+    if not exists:
         raise HTTPException(status_code=404, detail="文件不存在")
 
     probe = {}
     try:
-        probe = probe_file(file_path)
+        probe = await asyncio.to_thread(probe_file, file_path)
     except Exception:
         probe = {}
     audio_index = int(audio or 0)
@@ -870,11 +879,15 @@ async def continue_watching(
             PlaybackProgress.position > 10
         ).order_by(desc(PlaybackProgress.updated_at))
     )).scalars().all()
+    eligible = [p for p in rows if not (p.duration and p.position >= p.duration * 0.95)]
+    if not eligible:
+        return MediaListResponse(items=[], total=0, page=1, page_size=20)
+    mids = [p.media_id for p in eligible]
+    media_rows = db.execute(select(MediaItem).where(MediaItem.id.in_(mids))).scalars().all()
+    mmap = {m.id: m for m in media_rows}
     items = []
-    for p in rows:
-        if p.duration and p.position >= p.duration * 0.95:
-            continue
-        item = (db.execute(select(MediaItem).where(MediaItem.id == p.media_id))).scalar_one_or_none()
+    for p in eligible:
+        item = mmap.get(p.media_id)
         if item and media_allowed(db, user, item):
             items.append(_to_response(item, p))
     return MediaListResponse(items=items, total=len(items), page=1, page_size=len(items) or 20)
@@ -928,7 +941,8 @@ async def scrape_media(
         raise HTTPException(status_code=404, detail="媒体不存在")
     body = req or ScrapeRequest()
     try:
-        summary = scrape_for_item(
+        summary = await asyncio.to_thread(
+            scrape_for_item,
             item,
             providers=body.providers,
             force=bool(body.force),
@@ -938,6 +952,7 @@ async def scrape_media(
             item.updated_at = datetime.now(timezone.utc)
             db.commit()
             db.refresh(item)
+            invalidate_media_artwork(media_id)
         else:
             try:
                 db.rollback()
@@ -977,6 +992,7 @@ async def delete_media(
         raise HTTPException(status_code=404, detail="媒体不存在")
     db.delete(item)
     db.commit()
+    invalidate_media_artwork(media_id)
     return {"message": "已删除"}
 
 @router.get("/genres")

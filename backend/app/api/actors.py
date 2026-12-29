@@ -13,6 +13,7 @@ Android / Web 共用稳定契约（Bearer JWT，与 /api/media 相同）：
     → MediaListResponse 同 /api/media/list
   兼容别名：GET /api/actors/{name} 、 GET /api/actors/by-name?name=
 """
+import hashlib
 import json
 from typing import List, Optional
 from urllib.parse import unquote
@@ -24,11 +25,17 @@ from sqlalchemy import select, desc
 from sqlalchemy.orm import Session
 
 from ..core.database import get_db
+from ..models.actor_photo import ActorPhoto
 from ..models.media import MediaItem
 from ..models.user import User
 from ..models.progress import PlaybackProgress
 from .deps import get_current_user, get_current_admin, require_media_access, assert_media_access
 from ..services.library_acl import apply_media_acl_filter
+from ..services.artwork_cache import (
+    get_or_build_remote as artwork_get_remote,
+    cached_file_response as artwork_file_response,
+    invalidate_actor_artwork,
+)
 from .media import MediaListResponse, _to_response, _auth_user
 
 router = APIRouter(prefix="/api/actors", tags=["actors"])
@@ -140,19 +147,23 @@ async def list_actors(
         for name in _parse_cast(cast_raw):
             agg[name] = agg.get(name, 0) + 1
 
-    from ..services.actor_photos import get_cached, public_photo_path
+    from ..services.actor_photos import name_key, public_photo_path
+
+    # Single query instead of N+1 per actor
+    photo_rows = db.execute(
+        select(ActorPhoto.name_key, ActorPhoto.status, ActorPhoto.remote_url)
+    ).all()
+    ok_keys = {
+        nk for (nk, st, rurl) in photo_rows
+        if st == "ok" and (rurl or "").strip()
+    }
 
     q = (search or "").strip().lower()
     items: List[ActorItem] = []
     for name, count in agg.items():
         if q and q not in name.lower():
             continue
-        # 仅当缓存已确认有在线头像时返回 URL；未查过/没有 → 空串
-        # 客户端可用 GET /api/actors/photo?name= 主动拉取（404 则留空）
-        cached = get_cached(db, name)
-        poster = ""
-        if cached and cached.status == "ok" and (cached.remote_url or "").strip():
-            poster = public_photo_path(name)
+        poster = public_photo_path(name) if name_key(name) in ok_keys else ""
         items.append(
             ActorItem(
                 name=name,
@@ -185,13 +196,21 @@ async def actor_photo(
 
     from ..services.actor_photos import resolve_remote_url
 
+    if force:
+        invalidate_actor_artwork(n)
+
     remote, _source = await resolve_remote_url(db, n, force=force)
     if not remote:
         raise HTTPException(status_code=404, detail="无演员头像")
 
+    referer = "https://movie.douban.com/" if "douban" in remote.lower() else "https://www.themoviedb.org/"
+    actor_key = hashlib.sha1(n.lower().encode("utf-8", errors="replace")).hexdigest()[:14]
+    cached = await artwork_get_remote(remote, "actor", actor_key, referer=referer)
+    if cached:
+        return artwork_file_response(request, cached)
+
     import httpx
 
-    referer = "https://movie.douban.com/" if "douban" in remote.lower() else "https://www.themoviedb.org/"
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

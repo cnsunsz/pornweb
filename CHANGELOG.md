@@ -1,5 +1,18 @@
 # Changelog
 
+## [v2.1.30] - 2026-12-29
+
+### 修复
+- **背景图与字幕接口 500 崩溃**：修复 `get_fanart`、`list_subtitles`、`get_subtitle_status`、`get_subtitle_track` 中 `assert_media_library_access` 在查询 `item` 之前调用导致的 `UnboundLocalError`
+- **媒体库 ACL 校验补全**：为 `get_poster`、`stream_media`、`stream_media_web` 补齐 `assert_media_library_access` 权限校验
+
+### 性能优化（适配 1C1G + rclone）
+- **本地 SSD 持久化 WebP 缩略图缓存**（`services/artwork_cache.py`）：海报（≤600px）、背景图（≤1280px）、演员头像（≤360px）首次拉取后自动转 WebP 缓存到 `data/artwork_cache/`，响应带 `ETag` 与 `Cache-Control: private, max-age=86400`（支持 `304 Not Modified`），消除首页刷图对 rclone / 远程图的重复穿透
+- **消除 Uvicorn 单进程阻塞**：将 `get_detail` 的 `probe_file`、字幕探测、`stream_media` 的 `exists`/`stat` 及 `scrape_media` 统一移入 `asyncio.to_thread`
+- **消除 N+1 查询与 SQLite 调优**：优化 `/api/actors`、`/api/media/continue`、`/api/libraries/` 查询；新增 `created_at` / `folder` / `category` / `playback_progress(user_id, updated_at)` 索引与 `PRAGMA synchronous=NORMAL` / `cache_size`
+- **Web 进度同步**：关闭播放器及页面重新切回可见时自动刷新播放进度与「继续观看」
+- **Nginx 模板升级**：启用 `upstream keepalive`、`gzip` 及图片缓冲代理
+
 ## [v2.1.29] - 2026-11-08
 
 ### 新增

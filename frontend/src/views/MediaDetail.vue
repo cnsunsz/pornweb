@@ -101,7 +101,7 @@
       :web-remux="isWebRemux"
       :audio-codec="item.audio_codec || ''"
       :media-duration="Number(item.duration) || 0"
-      @close="playing=false"
+      @close="onPlayerClose"
       @part="playPart"
     />
   </div>
@@ -109,7 +109,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useMediaStore } from '@/stores/media'
@@ -220,8 +220,36 @@ async function loadRelated() {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  document.addEventListener('visibilitychange', onVisibility)
+})
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', onVisibility)
+})
 watch(() => route.params.id, load)
+
+async function refreshProgressOnly() {
+  if (!item.value || playing.value) return
+  try {
+    const fresh = await store.fetchDetail(item.value.id)
+    if (fresh) {
+      item.value = fresh
+      if (fresh.progress_part) partIndex.value = fresh.progress_part
+    }
+  } catch {}
+}
+
+function onVisibility() {
+  if (document.visibilityState === 'visible') {
+    refreshProgressOnly()
+  }
+}
+
+function onPlayerClose() {
+  playing.value = false
+  setTimeout(refreshProgressOnly, 350)
+}
 
 async function doScrape() {
   if (!item.value) return

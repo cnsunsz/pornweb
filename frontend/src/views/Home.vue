@@ -94,7 +94,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useMediaStore } from '@/stores/media'
@@ -131,9 +131,23 @@ const sectionTitle = computed(() => {
   return showLatestRow.value ? t('home.allMedia') : t('home.latest')
 })
 
+let lastVisSync = 0
+function onVisibility() {
+  if (document.visibilityState !== 'visible') return
+  const now = Date.now()
+  if (now - lastVisSync < 5000) return
+  lastVisSync = now
+  loadContinue()
+}
+
 onMounted(async () => {
+  document.addEventListener('visibilitychange', onVisibility)
   await Promise.all([loadLibs(), mediaStore.fetchGenres().catch(() => {}), loadContinue(), loadLatest()])
   await loadMedia()
+})
+
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', onVisibility)
 })
 
 watch(() => route.query.q, () => {

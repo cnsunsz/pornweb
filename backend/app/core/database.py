@@ -15,6 +15,9 @@ if _URL.startswith("sqlite"):
     def _set_sqlite_pragma(dbapi_conn, connection_record):
         cur = dbapi_conn.cursor()
         cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA synchronous=NORMAL")
+        cur.execute("PRAGMA temp_store=MEMORY")
+        cur.execute("PRAGMA cache_size=-16000")
         cur.execute("PRAGMA busy_timeout=8000")
         cur.close()
 
@@ -140,6 +143,21 @@ def _migrate_payment_columns(sync_conn):
                 raise
 
 
+def _migrate_indexes(sync_conn):
+    """Create hot-path indexes for listing, sorting, and continue-watching."""
+    stmts = [
+        "CREATE INDEX IF NOT EXISTS ix_media_items_created_at ON media_items (created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS ix_media_items_folder ON media_items (folder)",
+        "CREATE INDEX IF NOT EXISTS ix_media_items_category ON media_items (category)",
+        "CREATE INDEX IF NOT EXISTS ix_playback_progress_user_updated ON playback_progress (user_id, updated_at DESC)",
+    ]
+    for sql in stmts:
+        try:
+            sync_conn.execute(text(sql))
+        except Exception:
+            pass
+
+
 def init_db():
     from ..models import User, MediaItem, MediaLibrary, PlaybackProgress, ScanJob, ActorPhoto, InviteCode, UserLibraryAccess, PaymentOrder  # noqa: F401
     try:
@@ -152,3 +170,4 @@ def init_db():
         _migrate_access_columns(conn)
         _migrate_library_acl(conn)
         _migrate_payment_columns(conn)
+        _migrate_indexes(conn)
