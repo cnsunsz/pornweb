@@ -8,8 +8,9 @@ import os
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,8 @@ CACHE_DIR = Path(os.environ.get(
 ))
 _mem: Dict[str, Dict[str, Any]] = {}
 _lock = threading.Lock()
+_inflight: set = set()
+_bg_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="avprobe-bg")
 
 
 def _cache_key(path: Path) -> str:
@@ -212,6 +215,61 @@ def probe_file(path: Path, use_cache: bool = True) -> Dict[str, Any]:
 def shutil_which(cmd: str) -> Optional[str]:
     import shutil
     return shutil.which(cmd)
+
+
+def probe_file_cached(path: Path) -> Optional[Dict[str, Any]]:
+    """Fast cache-only lookup (mem -> disk); never spawns ffprobe."""
+    if not path:
+        return None
+    p = Path(path)
+    try:
+        if not p.exists():
+            return None
+    except OSError:
+        return None
+    key = _cache_key(p)
+    with _lock:
+        cached = _mem.get(key)
+        if cached and cached.get("probed") and "duration" in cached:
+            return dict(cached)
+    disk = _disk_get(key)
+    if disk and disk.get("probed") and "duration" in disk:
+        with _lock:
+            _mem[key] = disk
+        return dict(disk)
+    return None
+
+
+def schedule_background_probe(
+    path: Path,
+    on_done: Optional[Callable[[Dict[str, Any]], None]] = None,
+) -> None:
+    """Deduplicated background ffprobe so detail pages never stall 10s on rclone."""
+    if not path:
+        return
+    key = str(path)
+    with _lock:
+        if key in _inflight:
+            return
+        _inflight.add(key)
+
+    def _run():
+        try:
+            res = probe_file(Path(path), use_cache=True)
+            if on_done and res and res.get("probed"):
+                try:
+                    on_done(res)
+                except Exception as exc:
+                    logger.debug("probe callback error: %s", exc)
+        finally:
+            with _lock:
+                _inflight.discard(key)
+
+    try:
+        _bg_pool.submit(_run)
+    except Exception:
+        with _lock:
+            _inflight.discard(key)
 
 
 def probe_media_path(path: Path) -> Dict[str, Any]:

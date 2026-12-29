@@ -25,7 +25,7 @@ from ..services.subtitles import (
     prepare_track as subtitle_prepare_track,
     set_extract_yield_to_video as subtitle_set_extract_yield,
 )
-from ..services.avprobe import probe_file
+from ..services.avprobe import probe_file, probe_file_cached, schedule_background_probe
 from ..services.web_remux import iter_web_remux, ffmpeg_available
 from ..services.artwork_cache import (
     get_or_build_local as artwork_get_local,
@@ -285,10 +285,27 @@ async def get_detail(
     probe = {}
     try:
         video = _resolve_media_video(item, 0)
-        probe = await asyncio.to_thread(probe_file, video)
+        cached_probe = await asyncio.to_thread(probe_file_cached, video)
+        if cached_probe:
+            probe = cached_probe
+            _maybe_backfill_duration(db, item, probe)
+        else:
+            # Never block detail page 10s+ waiting on rclone ffprobe; probe in background
+            mid = item.id
+
+            def _bg_backfill(res: dict) -> None:
+                from ..core.database import SessionLocal
+                s = SessionLocal()
+                try:
+                    row = s.execute(select(MediaItem).where(MediaItem.id == mid)).scalar_one_or_none()
+                    if row:
+                        _maybe_backfill_duration(s, row, res)
+                finally:
+                    s.close()
+
+            schedule_background_probe(video, on_done=_bg_backfill)
     except Exception:
         probe = {}
-    _maybe_backfill_duration(db, item, probe)
     return _to_response(item, prow.scalar_one_or_none(), probe=probe)
 
 async def _auth_user(request: Request, token: Optional[str], db: Session) -> Optional[User]:
