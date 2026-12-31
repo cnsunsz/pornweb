@@ -27,7 +27,7 @@ from ..services.subtitles import (
 )
 from ..services.avprobe import probe_file, probe_file_cached, schedule_background_probe
 from ..services.web_remux import iter_web_remux, ffmpeg_available
-from ..services.r2_direct import resolve_r2_direct_url
+from ..services.r2_direct import resolve_direct_url
 from ..services.artwork_cache import (
     get_or_build_local as artwork_get_local,
     get_or_build_remote as artwork_get_remote,
@@ -646,15 +646,15 @@ async def stream_media(
     }
     content_type = content_type_map.get(ext, "video/mp4")
 
-    # Fast path: 302 redirect directly to Cloudflare R2 presigned URL (zero proxy traffic)
-    r2_url = resolve_r2_direct_url(file_path, content_type=content_type)
-    if r2_url:
+    # Fast path: 302 redirect directly to Cloudflare R2 / Tencent COS presigned URL (zero proxy traffic)
+    direct_url, direct_provider = resolve_direct_url(file_path, content_type=content_type)
+    if direct_url:
         return RedirectResponse(
-            url=r2_url,
+            url=direct_url,
             status_code=302,
             headers={
                 "Cache-Control": "no-store",
-                "X-PornWeb-Direct": "r2",
+                "X-PornWeb-Direct": direct_provider,
             },
         )
 

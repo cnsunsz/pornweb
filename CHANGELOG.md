@@ -1,5 +1,12 @@
 # Changelog
 
+## [v2.1.33] - 2026-12-31
+
+### 新增
+- **腾讯云 COS 302 签名直链播放**（`services/r2_direct.py`）：
+  - 扩展纯 Python AWS SigV4 预签名模块同时支持 **Cloudflare R2**（`/media-r2`）与 **腾讯云 COS**（`/media-cos`，虚拟主机样式域名 `https://<bucket>.cos.<region>.myqcloud.com`）
+  - 响应头 `X-PornWeb-Direct` 标识实际直链源（`r2` / `cos`），可在 `.env` 中通过 `COS_DIRECT_ENABLED` 随时开关
+
 ## [v2.1.32] - 2026-12-31
 
 ### 修复

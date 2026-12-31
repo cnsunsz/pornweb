@@ -54,6 +54,15 @@ class Settings(BaseSettings):
     R2_ACCESS_KEY_ID: str = ""
     R2_SECRET_ACCESS_KEY: str = ""
     R2_PRESIGN_TTL: int = 7200  # seconds (2 hours)
+    # Tencent Cloud COS direct 302 playback (SigV4 presigned URLs for paths under COS_MOUNT_PREFIX).
+    COS_DIRECT_ENABLED: bool = False
+    COS_MOUNT_PREFIX: str = "/media-cos"
+    COS_REGION: str = ""
+    COS_BUCKET: str = ""
+    COS_ENDPOINT: str = ""  # optional; defaults to https://{COS_BUCKET}.cos.{COS_REGION}.myqcloud.com
+    COS_SECRET_ID: str = ""
+    COS_SECRET_KEY: str = ""
+    COS_PRESIGN_TTL: int = 7200  # seconds (2 hours)
 
     class Config:
         env_file = str(_ENV_PATH)
