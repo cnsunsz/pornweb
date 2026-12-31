@@ -1,5 +1,13 @@
 # Changelog
 
+## [v2.1.31] - 2026-12-31
+
+### 新增
+- **Cloudflare R2 302 签名直链播放**（`services/r2_direct.py`）：
+  - 纯 Python 标准库实现 AWS SigV4 Presigned URL（零 `boto3` 依赖，不增加 1C1G 内存开销）
+  - 凡位于 `R2_MOUNT_PREFIX`（默认 `/media-r2`）下的视频，在 `/api/media/stream/{id}` 完成 JWT + VIP + ACL 校验后直接返回 `302 Redirect` 跳转到 R2 私有桶 2 小时限时直链，零中转带宽、支持 Range 拖进度条，Web 与 Android 端无缝兼容
+  - 与现有 `/media`（123网盘 rclone）完全共存，互不影响
+
 ## [v2.1.30] - 2026-12-29
 
 ### 修复

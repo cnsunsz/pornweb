@@ -46,6 +46,14 @@ class Settings(BaseSettings):
     PAYPAL_CLIENT_SECRET: str = ""
     PAYPAL_MODE: str = "sandbox"  # sandbox | live
     PAYPAL_WEBHOOK_ID: str = ""  # optional; enables webhook verification
+    # Cloudflare R2 direct 302 playback (SigV4 presigned URLs for paths under R2_MOUNT_PREFIX).
+    R2_DIRECT_ENABLED: bool = False
+    R2_MOUNT_PREFIX: str = "/media-r2"
+    R2_ENDPOINT: str = ""
+    R2_BUCKET: str = ""
+    R2_ACCESS_KEY_ID: str = ""
+    R2_SECRET_ACCESS_KEY: str = ""
+    R2_PRESIGN_TTL: int = 7200  # seconds (2 hours)
 
     class Config:
         env_file = str(_ENV_PATH)

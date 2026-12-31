@@ -3,7 +3,7 @@ import asyncio
 import json
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse, FileResponse, Response, JSONResponse
+from fastapi.responses import StreamingResponse, FileResponse, Response, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func, or_, desc
 from pydantic import BaseModel
@@ -27,6 +27,7 @@ from ..services.subtitles import (
 )
 from ..services.avprobe import probe_file, probe_file_cached, schedule_background_probe
 from ..services.web_remux import iter_web_remux, ffmpeg_available
+from ..services.r2_direct import resolve_r2_direct_url
 from ..services.artwork_cache import (
     get_or_build_local as artwork_get_local,
     get_or_build_remote as artwork_get_remote,
@@ -637,6 +638,26 @@ async def stream_media(
     else:
         file_path = Path(settings.MEDIA_ROOT) / chosen
 
+    ext = file_path.suffix.lower()
+    content_type_map = {
+        ".mp4": "video/mp4", ".mkv": "video/x-matroska", ".avi": "video/x-msvideo",
+        ".mov": "video/quicktime", ".wmv": "video/x-ms-wmv", ".flv": "video/x-flv",
+        ".ts": "video/mp2t", ".m4v": "video/mp4", ".webm": "video/webm",
+    }
+    content_type = content_type_map.get(ext, "video/mp4")
+
+    # Fast path: 302 redirect directly to Cloudflare R2 presigned URL (zero proxy traffic)
+    r2_url = resolve_r2_direct_url(file_path, content_type=content_type)
+    if r2_url:
+        return RedirectResponse(
+            url=r2_url,
+            status_code=302,
+            headers={
+                "Cache-Control": "no-store",
+                "X-PornWeb-Direct": "r2",
+            },
+        )
+
     def _stat_file(p: Path) -> Optional[int]:
         try:
             if not p.exists():
@@ -648,13 +669,6 @@ async def stream_media(
     file_size = await asyncio.to_thread(_stat_file, file_path)
     if file_size is None:
         raise HTTPException(status_code=404, detail="文件不存在")
-    ext = file_path.suffix.lower()
-    content_type_map = {
-        ".mp4": "video/mp4", ".mkv": "video/x-matroska", ".avi": "video/x-msvideo",
-        ".mov": "video/quicktime", ".wmv": "video/x-ms-wmv", ".flv": "video/x-flv",
-        ".ts": "video/mp2t", ".m4v": "video/mp4", ".webm": "video/webm",
-    }
-    content_type = content_type_map.get(ext, "video/mp4")
     
     range_header = request.headers.get("range")
     if range_header and range_header.startswith("bytes="):
