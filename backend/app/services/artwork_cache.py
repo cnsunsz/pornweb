@@ -10,8 +10,10 @@ import hashlib
 import io
 import logging
 import os
+import threading
+import uuid
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 import httpx
 from fastapi import HTTPException, Request
@@ -33,6 +35,22 @@ _MAX_WIDTH = {
 }
 
 _WEBP_QUALITY = 82
+
+# Single-flight locks keyed by "{kind}_{safe_id}_{src_hash}" so concurrent requests
+# for the same uncached poster build it once instead of racing on disk/rclone.
+_INFLIGHT_LOCKS: Dict[str, asyncio.Lock] = {}
+
+
+def _get_lock(key: str) -> asyncio.Lock:
+    lock = _INFLIGHT_LOCKS.get(key)
+    if lock is None:
+        if len(_INFLIGHT_LOCKS) > 2048:
+            # Prune unlocked entries to bound memory on 1C1G hosts
+            for k in [k for k, v in _INFLIGHT_LOCKS.items() if not v.locked()]:
+                _INFLIGHT_LOCKS.pop(k, None)
+        lock = asyncio.Lock()
+        _INFLIGHT_LOCKS[key] = lock
+    return lock
 
 _MIME_MAP = {
     ".webp": "image/webp",
@@ -133,7 +151,7 @@ def _write_cache_atomic(kind: str, item_id: str, src_hash: str, data: bytes, ext
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     ext = ext if ext.startswith(".") else f".{ext}"
     dest = CACHE_DIR / f"{kind}_{_safe_id(item_id)}_{src_hash}{ext}"
-    tmp = CACHE_DIR / f".{dest.name}.{os.getpid()}.tmp"
+    tmp = CACHE_DIR / f".{dest.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}.tmp"
     try:
         tmp.write_bytes(data)
         os.replace(tmp, dest)
@@ -170,7 +188,12 @@ async def get_or_build_local(
     cached = _find_cached(kind, item_id, src_hash)
     if cached is not None:
         return cached
-    return await asyncio.to_thread(_read_and_cache_local, local_path, kind, item_id, src_hash)
+    key = f"{kind}_{_safe_id(item_id)}_{src_hash}"
+    async with _get_lock(key):
+        cached = _find_cached(kind, item_id, src_hash)
+        if cached is not None:
+            return cached
+        return await asyncio.to_thread(_read_and_cache_local, local_path, kind, item_id, src_hash)
 
 
 def _ext_from_content_type(ctype: str) -> str:
@@ -195,31 +218,37 @@ async def get_or_build_remote(
     if cached is not None:
         return cached
 
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-        ),
-        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-    }
-    if referer:
-        headers["Referer"] = referer
+    key = f"{kind}_{_safe_id(item_id)}_{src_hash}"
+    async with _get_lock(key):
+        cached = _find_cached(kind, item_id, src_hash)
+        if cached is not None:
+            return cached
 
-    try:
-        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
-            r = await client.get(url, headers=headers)
-            if r.status_code != 200 or not r.content:
-                return None
-            raw = r.content
-            fallback_ext = _ext_from_content_type(r.headers.get("content-type") or "")
-    except Exception:
-        return None
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+            ),
+            "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        }
+        if referer:
+            headers["Referer"] = referer
 
-    def _convert_and_save() -> Path:
-        data, ext = _encode_image_bytes(raw, kind, fallback_ext=fallback_ext)
-        return _write_cache_atomic(kind, item_id, src_hash, data, ext)
+        try:
+            async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+                r = await client.get(url, headers=headers)
+                if r.status_code != 200 or not r.content:
+                    return None
+                raw = r.content
+                fallback_ext = _ext_from_content_type(r.headers.get("content-type") or "")
+        except Exception:
+            return None
 
-    return await asyncio.to_thread(_convert_and_save)
+        def _convert_and_save() -> Path:
+            data, ext = _encode_image_bytes(raw, kind, fallback_ext=fallback_ext)
+            return _write_cache_atomic(kind, item_id, src_hash, data, ext)
+
+        return await asyncio.to_thread(_convert_and_save)
 
 
 def cached_file_response(

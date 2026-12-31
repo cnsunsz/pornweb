@@ -1,18 +1,21 @@
 <template>
   <div class="card" @click="$emit('click', item)">
     <div class="poster">
-      <img
-        v-if="posterSrc"
-        :src="posterSrc"
-        :alt="item.title"
-        loading="lazy"
-        @load="loaded=true"
-        @error="err=true"
-        v-show="loaded && !err"
-      />
       <div v-if="!loaded && !err" class="skeleton">
         <svg viewBox="0 0 24 24" width="28" height="28"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z" fill="currentColor"/></svg>
       </div>
+      <img
+        v-if="posterSrc && !err"
+        ref="imgRef"
+        class="poster-img"
+        :class="{ loaded }"
+        :src="posterSrc"
+        :alt="item.title"
+        :loading="eager ? 'eager' : 'lazy'"
+        decoding="async"
+        @load="loaded = true"
+        @error="err = true"
+      />
       <div v-if="err" class="fallback">
         <span>{{ item.title }}</span>
       </div>
@@ -48,14 +51,18 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch, onMounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getPosterUrl } from '@/api/media'
 
-const props = defineProps({ item: { type: Object, required: true } })
+const props = defineProps({
+  item: { type: Object, required: true },
+  eager: { type: Boolean, default: false },
+})
 defineEmits(['click'])
 const { t } = useI18n()
 
+const imgRef = ref(null)
 const loaded = ref(false)
 const err = ref(false)
 
@@ -63,6 +70,24 @@ const posterSrc = computed(() => {
   if (!props.item) return ''
   if (props.item.poster_url || props.item.id) return getPosterUrl(props.item.id)
   return ''
+})
+
+function syncImgComplete() {
+  const el = imgRef.value
+  if (el && el.complete && el.naturalWidth > 0) {
+    loaded.value = true
+    err.value = false
+  }
+}
+
+onMounted(() => {
+  syncImgComplete()
+})
+
+watch(posterSrc, () => {
+  loaded.value = false
+  err.value = false
+  nextTick(syncImgComplete)
 })
 
 const progress = computed(() => {
@@ -111,15 +136,21 @@ const categoryLabel = computed(() => {
   border-color: var(--accent);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22), 0 0 0 1px var(--accent-soft);
 }
-.poster img {
+.poster img.poster-img {
+  position: relative;
+  z-index: 1;
   width: 100%; height: 100%; object-fit: cover; display: block;
-  transition: transform 0.35s var(--ease-spring);
+  opacity: 0;
+  transition: opacity 0.22s ease, transform 0.35s var(--ease-spring);
 }
-.card:hover .poster img { transform: scale(1.035); }
+.poster img.poster-img.loaded { opacity: 1; }
+.card:hover .poster img.poster-img { transform: scale(1.035); }
 
 .skeleton, .fallback {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  z-index: 0;
 }
+.overlay, .duration, .rating, .progress { z-index: 2; }
 .skeleton { color: var(--text-muted); animation: pulse 1.5s infinite; }
 @keyframes pulse { 0%,100% { opacity: 0.35; } 50% { opacity: 0.7; } }
 .fallback { background: var(--bg-surface); padding: 10px; }

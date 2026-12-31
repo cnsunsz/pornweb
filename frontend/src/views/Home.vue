@@ -6,7 +6,7 @@
         <h2 class="section-title emby-section-title">{{ t('home.continue') }}</h2>
       </div>
       <div class="emby-scroll-row">
-        <MediaCard v-for="item in continueList" :key="'c-'+item.id" :item="item" @click="go(item)" />
+        <MediaCard v-for="(item, idx) in continueList" :key="'c-'+item.id" :item="item" :eager="idx < 8" @click="go(item)" />
       </div>
     </section>
 
@@ -16,7 +16,7 @@
         <h2 class="section-title emby-section-title">{{ t('home.latestAdded') }}</h2>
       </div>
       <div class="emby-scroll-row">
-        <MediaCard v-for="item in latestList" :key="'l-'+item.id" :item="item" @click="go(item)" />
+        <MediaCard v-for="(item, idx) in latestList" :key="'l-'+item.id" :item="item" :eager="idx < 10" @click="go(item)" />
       </div>
     </section>
 
@@ -67,7 +67,7 @@
       </div>
 
       <div v-if="mediaStore.items.length" class="tube-grid">
-        <MediaCard v-for="item in mediaStore.items" :key="item.id" :item="item" @click="go(item)" />
+        <MediaCard v-for="(item, idx) in mediaStore.items" :key="item.id" :item="item" :eager="idx < 12" @click="go(item)" />
       </div>
       <div v-else-if="!mediaStore.loading" class="empty">
         <svg viewBox="0 0 24 24" width="56" height="56"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z" fill="var(--text-muted)" opacity="0.5"/></svg>
@@ -142,8 +142,16 @@ function onVisibility() {
 
 onMounted(async () => {
   document.addEventListener('visibilitychange', onVisibility)
-  await Promise.all([loadLibs(), mediaStore.fetchGenres().catch(() => {}), loadContinue(), loadLatest()])
-  await loadMedia()
+  const tasks = [
+    loadMedia(),
+    loadLibs(),
+    mediaStore.fetchGenres().catch(() => {}),
+    loadContinue(),
+  ]
+  if (!showLatestRow.value) {
+    tasks.push(loadLatest())
+  }
+  await Promise.all(tasks)
 })
 
 onUnmounted(() => {
@@ -171,6 +179,10 @@ async function loadMedia() {
   if (activeLib.value) params.folder = activeLib.value.path
   mediaStore.page = currentPage.value
   await mediaStore.fetchList(params)
+  // Reuse the initial unfiltered newest page for the "Latest added" strip (saves 1 duplicate API call)
+  if (showLatestRow.value && !cat.value && ord.value === 'newest' && currentPage.value === 1) {
+    latestList.value = (mediaStore.items || []).slice(0, 24)
+  }
 }
 
 async function loadContinue() {
