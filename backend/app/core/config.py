@@ -7,6 +7,7 @@ _CANDIDATES = [
     Path(__file__).resolve().parents[2] / ".env",
 ]
 _ENV_PATH = next((p for p in _CANDIDATES if p.exists()), _CANDIDATES[-1])
+APP_VERSION = "2.1.34"
 
 class Settings(BaseSettings):
     APP_NAME: str = "PornWeb"

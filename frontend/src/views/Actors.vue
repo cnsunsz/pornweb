@@ -214,28 +214,34 @@ onMounted(() => {
 .filters { display: flex; gap: 8px; align-items: center; }
 .actor-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-  gap: 10px 8px;
+  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  gap: 14px 12px;
 }
 .actor-card {
-  cursor: pointer; border-radius: 4px; overflow: hidden;
-  background: var(--bg-card); transition: transform 0.12s, border-color 0.12s;
-  border: 1px solid transparent;
+  cursor: pointer; border-radius: 14px; overflow: hidden;
+  background: var(--bg-card); transition: transform 0.22s var(--ease-spring), border-color 0.18s ease, box-shadow 0.22s ease;
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
 }
-.actor-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+.actor-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-card);
+}
 .thumb {
-  aspect-ratio: 2/3; background: #141414; position: relative; overflow: hidden;
+  aspect-ratio: 2/3; background: var(--bg-surface); position: relative; overflow: hidden;
 }
-.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s var(--ease-spring); }
+.actor-card:hover .thumb img { transform: scale(1.04); }
 .ph {
   width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
-  font-size: 32px; font-weight: 800; color: #555;
-  background: linear-gradient(135deg, #1a1a1a, #222);
+  font-size: 32px; font-weight: 800; color: var(--text-muted);
+  background: var(--bg-surface);
 }
-.meta { padding: 6px 4px 8px; }
+.meta { padding: 8px 8px 10px; }
 .name {
-  font-size: 12px; font-weight: 700; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis;
+  font-size: 12.5px; font-weight: 700; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; color: var(--text);
 }
 .actor-card:hover .name { color: var(--accent); }
 .n { font-size: 11px; color: var(--text-muted); margin-top: 2px; }

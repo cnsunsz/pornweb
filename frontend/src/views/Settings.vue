@@ -7,6 +7,7 @@
       <button class="side-item" :class="{on: tab==='invite'}" v-if="auth.isAdmin" @click="tab='invite'">{{ t('dash.invite') }}</button>
       <button class="side-item" :class="{on: tab==='libraries'}" v-if="auth.isAdmin" @click="tab='libraries'">{{ t('dash.libraries') }}</button>
       <div class="side-title">{{ t('dash.account') }}</div>
+      <button class="side-item" :class="{on: tab==='appearance'}" @click="tab='appearance'">{{ t('theme.title') }}</button>
       <button class="side-item" :class="{on: tab==='playback'}" @click="tab='playback'">{{ t('playback.title') }}</button>
       <button class="side-item" :class="{on: tab==='account'}" @click="tab='account'">{{ t('dash.myAccount') }}</button>
     </aside>
@@ -214,6 +215,117 @@
           </div>
         </el-card>
 
+        <!-- Update options card (admin-only; aligned with Android AppUpdater) -->
+        <el-card id="update-card" style="margin-top:16px" class="update-card">
+          <template #header>
+            <div class="update-header">
+              <span class="ch">{{ t('update.title') }}</span>
+              <div class="update-badges">
+                <el-tag v-if="displayCurrentVersion" size="small" type="info">v{{ displayCurrentVersion }}</el-tag>
+                <el-tag size="small" :type="updateStatusTagType">{{ updateStatusLabel }}</el-tag>
+                <el-tag v-if="updateState.result?.cached" size="small" effect="plain" type="info">{{ t('update.cached') }}</el-tag>
+              </div>
+            </div>
+          </template>
+          <p class="sub-hint">{{ t('update.hint') }}</p>
+
+          <div class="switch-list update-switches">
+            <div class="switch-row" @click="updatePrefs.autoCheck = !updatePrefs.autoCheck">
+              <div class="switch-copy">
+                <span class="switch-label">{{ t('update.autoCheck') }}</span>
+                <span class="switch-desc">{{ t('update.autoCheckHint') }}</span>
+              </div>
+              <el-switch v-model="updatePrefs.autoCheck" @click.stop />
+            </div>
+            <div class="switch-row static">
+              <div class="switch-copy">
+                <span class="switch-label">{{ t('update.interval') }}</span>
+                <span class="switch-desc">{{ t('update.intervalHint') }}</span>
+              </div>
+              <el-select v-model="updatePrefs.intervalHours" :disabled="!updatePrefs.autoCheck" style="width:190px" @click.stop>
+                <el-option v-for="opt in intervalOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
+              </el-select>
+            </div>
+          </div>
+
+          <div class="update-meta-row">
+            <span class="update-meta-text">{{ t('update.lastChecked') }}：{{ lastCheckedLabel }}</span>
+            <span v-if="updateState.result?.published_at" class="update-meta-text">
+              {{ t('update.publishedAt', { time: formatDateTime(updateState.result.published_at) }) }}
+            </span>
+          </div>
+
+          <div class="update-actions">
+            <el-button type="primary" :loading="updateState.checking" @click="onCheckUpdates(true)">
+              {{ updateState.checking ? t('update.checking') : t('update.checkNow') }}
+            </el-button>
+            <a
+              class="el-button el-button--default update-link-btn"
+              :href="safeReleaseUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {{ updateState.result?.latest_version ? t('update.openRelease') : t('update.openReleases') }}
+            </a>
+            <el-button
+              v-if="canIgnoreCurrentUpdate"
+              text
+              @click="onIgnoreUpdate"
+            >
+              {{ t('update.ignoreVersion') }}
+            </el-button>
+          </div>
+
+          <el-alert
+            v-if="updateState.error"
+            type="warning"
+            :closable="false"
+            show-icon
+            style="margin-top:14px"
+            :title="updateErrorMessage"
+          />
+
+          <el-alert
+            v-else-if="updateState.result?.status === 'no_release'"
+            type="info"
+            :closable="false"
+            show-icon
+            style="margin-top:14px"
+            :title="t('update.noReleaseHint')"
+          />
+
+          <div v-else-if="updateState.result && updateState.result.latest_version" class="update-release-box" :class="{ 'has-new': updateState.result.status === 'available' }">
+            <div class="release-head">
+              <div class="release-ver-wrap">
+                <template v-if="updateState.result.status === 'available'">
+                  <span class="release-ver">v{{ displayCurrentVersion || updateState.result.current_version }} → v{{ updateState.result.latest_version }}</span>
+                </template>
+                <template v-else>
+                  <span class="release-ver">v{{ updateState.result.latest_version }}</span>
+                </template>
+                <el-tag v-if="updateState.result.prerelease" size="small" type="warning">{{ t('update.prerelease') }}</el-tag>
+              </div>
+              <span v-if="isCurrentUpdateIgnored" class="ignored-note">
+                {{ t('update.ignoredHint', { version: updateState.result.latest_version }) }}
+              </span>
+            </div>
+            <div class="changelog-label">{{ t('update.changelogTitle') }}</div>
+            <pre class="changelog-box">{{ updateState.result.release_notes || t('update.noChangelog') }}</pre>
+          </div>
+
+          <el-collapse class="adv-collapse">
+            <el-collapse-item :title="t('update.upgradeTitle')" name="upgrade">
+              <p class="upgrade-intro">{{ t('update.upgradeIntro') }}</p>
+              <ol class="upgrade-steps">
+                <li>{{ t('update.upgradeStep1') }}</li>
+                <li>{{ t('update.upgradeStep2') }}</li>
+                <li>{{ t('update.upgradeStep3') }}</li>
+                <li>{{ t('update.upgradeStep4') }}</li>
+              </ol>
+            </el-collapse-item>
+          </el-collapse>
+        </el-card>
+
         <el-alert v-if="restartHint" :title="t('dash.restartAlert')" type="warning" show-icon style="margin-top:16px" />
       </div>
 
@@ -227,6 +339,122 @@
 
       <div v-if="tab==='libraries' && auth.isAdmin">
         <Admin />
+      </div>
+
+      <!-- Appearance & Theme settings (all users) -->
+      <div v-if="tab==='appearance'" class="appearance-pane">
+        <h2>{{ t('theme.title') }}</h2>
+        <p class="hint">{{ t('theme.hint') }}</p>
+
+        <el-card>
+          <template #header><span class="ch">{{ t('theme.mode') }}</span></template>
+          <div class="mode-seg" role="tablist">
+            <button
+              type="button"
+              class="mode-seg-btn"
+              :class="{ on: themeState.mode === 'light' }"
+              @click="setMode('light')"
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+              <span>{{ t('theme.light') }}</span>
+            </button>
+            <button
+              type="button"
+              class="mode-seg-btn"
+              :class="{ on: themeState.mode === 'dark' }"
+              @click="setMode('dark')"
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              <span>{{ t('theme.dark') }}</span>
+            </button>
+            <button
+              type="button"
+              class="mode-seg-btn"
+              :class="{ on: themeState.mode === 'system' }"
+              @click="setMode('system')"
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+              <span>{{ t('theme.system') }}</span>
+            </button>
+          </div>
+        </el-card>
+
+        <el-card style="margin-top:16px">
+          <template #header><span class="ch">{{ t('theme.presets') }}</span></template>
+          <p class="sub-hint">{{ t('theme.presetHint') }}</p>
+          <div class="preset-grid">
+            <button
+              v-for="p in themePresets"
+              :key="p.id"
+              type="button"
+              class="preset-card"
+              :class="{ on: themeState.preset === p.id }"
+              @click="setPreset(p.id)"
+            >
+              <div
+                class="preset-swatch-bar"
+                :style="{
+                  background: isDark ? p.dark.bg : p.light.bg,
+                  borderColor: isDark ? p.dark.border : p.light.border,
+                }"
+              >
+                <span class="swatch-surface" :style="{ background: isDark ? p.dark.bgCardSolid : p.light.bgCardSolid }"></span>
+                <span class="swatch-accent" :style="{ background: isDark ? p.dark.accent : p.light.accent }"></span>
+              </div>
+              <div class="preset-card-foot">
+                <span class="preset-card-name">{{ t('theme.names.' + p.id) }}</span>
+                <span class="preset-dots">
+                  <i v-for="(c, idx) in p.preview" :key="idx" :style="{ background: c }"></i>
+                </span>
+              </div>
+              <span v-if="themeState.preset === p.id" class="preset-check" aria-hidden="true">✓</span>
+            </button>
+          </div>
+        </el-card>
+
+        <el-card style="margin-top:16px">
+          <template #header><span class="ch">{{ t('theme.accent') }}</span></template>
+          <p class="sub-hint">{{ t('theme.accentHint') }}</p>
+          <div class="accent-controls">
+            <button
+              type="button"
+              class="chip"
+              :class="{ on: !themeState.customAccent }"
+              @click="setCustomAccent('')"
+            >{{ t('theme.followPreset') }}</button>
+            <div class="swatch-row">
+              <button
+                v-for="sw in accentSwatches"
+                :key="sw.id"
+                type="button"
+                class="swatch-dot"
+                :class="{ on: themeState.customAccent?.toLowerCase() === sw.hex.toLowerCase() }"
+                :style="{ background: sw.hex }"
+                :title="sw.hex"
+                @click="setCustomAccent(sw.hex)"
+              ></button>
+              <label class="color-picker-btn" :title="t('theme.customColor')">
+                <input
+                  type="color"
+                  :value="effectiveAccent"
+                  @input="setCustomAccent($event.target.value)"
+                />
+                <span class="color-picker-swatch" :style="{ background: effectiveAccent }"></span>
+                <span class="color-picker-label">{{ t('theme.customColor') }}</span>
+                <code class="color-hex">{{ effectiveAccent.toUpperCase() }}</code>
+              </label>
+            </div>
+          </div>
+
+          <div class="preview-strip">
+            <div class="preview-label">{{ t('theme.previewTitle') }}</div>
+            <div class="preview-row">
+              <el-button type="primary" size="small">{{ t('theme.previewBtn') }}</el-button>
+              <span class="preview-pill">{{ t('theme.previewTag') }}</span>
+              <el-button size="small" plain @click="resetTheme">{{ t('theme.reset') }}</el-button>
+            </div>
+          </div>
+        </el-card>
       </div>
 
       <!-- Playback settings: chip + switch layout mirroring Android PlaybackSettingsScreen -->
@@ -357,9 +585,13 @@
         <el-card style="margin-top:16px">
           <template #header><span class="ch">{{ t('dash.language') }}</span></template>
           <p class="hint">{{ t('dash.languageHint') }}</p>
-          <el-select :model-value="locale" style="width:220px" @change="onLang">
+          <el-select :model-value="localePref" style="width:260px" @change="onLang">
+            <el-option :label="autoLangLabel" value="auto" />
             <el-option v-for="l in langs" :key="l.code" :label="l.label" :value="l.code" />
           </el-select>
+          <p v-if="localePref === 'auto'" class="lang-detected">
+            {{ t('lang.autoDetected', { lang: currentEffectiveLangLabel }) }}
+          </p>
         </el-card>
         <el-card style="margin-top:16px">
           <template #header><span class="ch">{{ t('dash.changePw') }}</span></template>
@@ -372,7 +604,7 @@
           </el-form>
         </el-card>
 
-        <el-card v-if="auth.isLoggedIn && !auth.isAdmin" class="danger-zone" style="margin-top:16px;border-color:#5c1a1a">
+        <el-card v-if="auth.isLoggedIn && !auth.isAdmin" class="danger-zone" style="margin-top:16px">
           <template #header><span class="ch" style="color:#f56c6c">{{ t('dash.deleteAccount') }}</span></template>
           <p class="hint" style="color:#f56c6c;margin-top:0">{{ t('dash.deleteAccountHint') }}</p>
           <el-form :model="delForm" style="max-width:360px" @submit.prevent>
@@ -399,8 +631,10 @@ import { getServerSettings, updateServerSettings } from '@/api/settings'
 import { changePassword } from '@/api/users'
 import { deleteAccount } from '@/api/auth'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { setLocale, SUPPORTED, apiError } from '@/i18n'
+import { setLocale, SUPPORTED, localePref, resolveSystemLocale, apiError } from '@/i18n'
 import { usePlayerPrefs } from '@/composables/usePlayerPrefs'
+import { useUpdatePrefs } from '@/composables/useUpdatePrefs'
+import { useTheme } from '@/composables/useTheme'
 import Admin from '@/views/Admin.vue'
 import UserManagement from '@/views/UserManagement.vue'
 import InviteCodes from '@/views/InviteCodes.vue'
@@ -411,6 +645,134 @@ const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const prefs = usePlayerPrefs()
+const {
+  state: themeState,
+  isDark,
+  effectiveAccent,
+  presets: themePresets,
+  swatches: accentSwatches,
+  setMode,
+  setPreset,
+  setCustomAccent,
+  resetTheme,
+} = useTheme()
+const {
+  prefs: updatePrefs,
+  state: updateState,
+  intervalOptions: rawIntervalOptions,
+  shouldAutoCheck,
+  setCurrentVersion,
+  ignoreUpdateVersion,
+  runUpdateCheck,
+} = useUpdatePrefs()
+
+const RELEASES_FALLBACK_URL = 'https://github.com/cnsunsz/pornweb/releases'
+
+const currentEffectiveLangLabel = computed(() => {
+  void locale.value
+  const sys = resolveSystemLocale()
+  return SUPPORTED.find((l) => l.code === sys)?.label || sys
+})
+const autoLangLabel = computed(() => t('lang.autoOption', { lang: currentEffectiveLangLabel.value }))
+
+const intervalOptions = computed(() =>
+  rawIntervalOptions.map((h) => ({
+    value: h,
+    label: t(`update.interval${h}h`),
+  }))
+)
+
+const displayCurrentVersion = computed(() => updateState.currentVersion || form.app_version || '')
+
+const updateStatusLabel = computed(() => {
+  if (updateState.checking) return t('update.statusChecking')
+  if (updateState.error) return t('update.statusError')
+  const status = updateState.result?.status
+  if (status === 'available') return t('update.statusAvailable')
+  if (status === 'up_to_date') return t('update.statusUpToDate')
+  if (status === 'no_release') return t('update.statusNoRelease')
+  return t('update.statusUnchecked')
+})
+
+const updateStatusTagType = computed(() => {
+  if (updateState.checking) return 'info'
+  if (updateState.error) return 'danger'
+  const status = updateState.result?.status
+  if (status === 'available') return 'warning'
+  if (status === 'up_to_date') return 'success'
+  return 'info'
+})
+
+const updateErrorMessage = computed(() => {
+  if (!updateState.error) return ''
+  const msg = apiError(updateState.error, t)
+  return msg === t('err.fail') ? t('update.toastCheckFail') : msg
+})
+
+const safeReleaseUrl = computed(() => {
+  const candidate = updateState.result?.html_url || updateState.result?.releases_url || ''
+  if (typeof candidate === 'string' && candidate.startsWith('https://github.com/')) {
+    return candidate
+  }
+  return RELEASES_FALLBACK_URL
+})
+
+const isCurrentUpdateIgnored = computed(() =>
+  Boolean(
+    updateState.result?.status === 'available' &&
+      updateState.result?.latest_version &&
+      updateState.result.latest_version === updatePrefs.ignoredVersion
+  )
+)
+
+const canIgnoreCurrentUpdate = computed(() =>
+  Boolean(
+    updateState.result?.status === 'available' &&
+      updateState.result?.latest_version &&
+      !isCurrentUpdateIgnored.value
+  )
+)
+
+function formatDateTime(val) {
+  if (!val) return ''
+  try {
+    const dt = new Date(val)
+    if (Number.isNaN(dt.getTime())) return String(val)
+    return dt.toLocaleString(locale.value || undefined)
+  } catch {
+    return String(val)
+  }
+}
+
+const lastCheckedLabel = computed(() => {
+  if (!updatePrefs.lastCheckedAt) return t('update.neverChecked')
+  return formatDateTime(updatePrefs.lastCheckedAt)
+})
+
+async function onCheckUpdates(force = true) {
+  const res = await runUpdateCheck({ force, silent: false })
+  if (!res || res.skipped) return
+  if (!res.ok) {
+    ElMessage.error(updateErrorMessage.value || t('update.toastCheckFail'))
+    return
+  }
+  const data = res.data
+  if (!data) return
+  if (data.status === 'available') {
+    ElMessage.success(t('update.toastAvailable', { version: data.latest_version }))
+  } else if (data.status === 'up_to_date') {
+    ElMessage.success(t('update.toastUpToDate', { version: data.current_version || displayCurrentVersion.value }))
+  } else if (data.status === 'no_release') {
+    ElMessage.info(t('update.toastNoRelease'))
+  }
+}
+
+function onIgnoreUpdate() {
+  const ver = updateState.result?.latest_version
+  if (!ver) return
+  ignoreUpdateVersion(ver)
+  ElMessage.info(t('update.toastIgnored', { version: ver }))
+}
 const tab = ref('account')
 const renewCode = ref('')
 const renewBusy = ref(false)
@@ -490,6 +852,7 @@ const form = reactive({
   scraper_timeout_seconds: 8,
   usdt_pay_enabled: true,
   usdt_pay_server: '',
+  app_version: '',
   env_file: ''
 })
 const expandTmdb = ref(false)
@@ -515,8 +878,8 @@ function onLang(code) { setLocale(code) }
 function applyTab(q) {
   const key = Array.isArray(q) ? q[0] : q
   const allowed = auth.isAdmin
-    ? ['server', 'users', 'invite', 'libraries', 'playback', 'account']
-    : ['playback', 'account']
+    ? ['server', 'users', 'invite', 'libraries', 'appearance', 'playback', 'account']
+    : ['appearance', 'playback', 'account']
   tab.value = allowed.includes(key) ? key : (auth.isAdmin ? 'server' : 'account')
 }
 
@@ -529,6 +892,9 @@ watch(tab, async (v) => {
   if (v === 'account' && auth.isLoggedIn) {
     try { await auth.fetchMe() } catch (e) { console.error(e) }
   }
+  if (v === 'server' && auth.isAdmin && shouldAutoCheck()) {
+    runUpdateCheck({ force: false, silent: true })
+  }
 })
 
 onMounted(async () => {
@@ -539,8 +905,12 @@ onMounted(async () => {
     try {
       const res = await getServerSettings()
       Object.assign(form, res.data)
+      if (res.data?.app_version) setCurrentVersion(res.data.app_version)
     } catch (e) {
       console.error(e)
+    }
+    if (tab.value === 'server' && shouldAutoCheck()) {
+      runUpdateCheck({ force: false, silent: true })
     }
   }
 })
@@ -625,29 +995,235 @@ async function confirmDeleteAccount() {
 <style scoped>
 .dash { display:flex; gap:0; min-height:calc(100vh - 56px); }
 .side {
-  width: 220px; flex-shrink:0; background: #0e0e0e; border-right:1px solid var(--border);
+  width: 224px; flex-shrink:0;
+  background: var(--bg-elevated);
+  border-right:1px solid var(--border);
   padding: 20px 10px;
 }
-.side-title { font-size:11px; letter-spacing:.08em; color:var(--text-muted); padding:12px 12px 6px; text-transform:uppercase; }
+.side-title { font-size:11px; letter-spacing:.08em; color:var(--text-muted); padding:14px 12px 6px; text-transform:uppercase; font-weight:700; }
 .side-item {
   display:block; width:100%; text-align:left; background:transparent; border:0; color:var(--text-dim);
-  padding:10px 12px; border-radius:6px; cursor:pointer; font-size:14px;
+  padding:10px 12px; border-radius:10px; cursor:pointer; font-size:14px; font-weight:500;
+  transition: background 0.16s ease, color 0.16s ease;
+  margin-bottom: 2px;
 }
 .side-item:hover { background:var(--bg-hover); color:var(--text); }
 .side-item.on { background: var(--accent-soft); color: var(--accent); font-weight:700; }
-.pane { flex:1; padding: 24px 28px; overflow:auto; }
-.pane h2 { font-size:22px; margin-bottom:8px; }
+.pane { flex:1; padding: 24px 28px; overflow:auto; max-width: 1120px; }
+.pane h2 { font-size:22px; font-weight:800; margin-bottom:8px; letter-spacing:-0.01em; }
 .hint { color:var(--text-dim); font-size:13px; margin-bottom:16px; }
-.sub-hint { color:var(--text-muted); font-size:12px; margin: -4px 0 10px; }
+.sub-hint { color:var(--text-muted); font-size:12px; margin: -4px 0 12px; }
 .foot-hint { color:var(--text-muted); font-size:12px; margin-top:16px; line-height:1.6; }
-.ch { font-weight:600; }
+.ch { font-weight:700; }
 .note { margin-left:12px; color:var(--text-muted); font-size:12px; }
 .mono { font-family: ui-monospace, Consolas, monospace; font-size:12px; color:var(--text-dim); word-break:break-all; }
 
+/* Appearance & Theme pane */
+.appearance-pane { max-width: 820px; }
+.mode-seg {
+  display: inline-flex;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+.mode-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s var(--ease-spring);
+}
+.mode-seg-btn:hover { color: var(--text); }
+.mode-seg-btn.on {
+  background: var(--bg-card-solid);
+  color: var(--text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+}
+.preset-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border);
+  background: var(--bg-elevated);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.2s var(--ease-spring), border-color 0.18s ease, box-shadow 0.2s ease;
+}
+.preset-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+}
+.preset-card.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.preset-swatch-bar {
+  height: 46px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  padding: 8px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+.swatch-surface {
+  flex: 1;
+  height: 18px;
+  border-radius: 6px;
+  opacity: 0.92;
+}
+.swatch-accent {
+  width: 22px;
+  height: 18px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.preset-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.preset-card-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.preset-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.preset-dots i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+}
+.preset-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 11px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.accent-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.swatch-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease-spring), box-shadow 0.16s ease;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+.swatch-dot:hover { transform: scale(1.12); }
+.swatch-dot.on {
+  border-color: var(--text);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.color-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--text);
+  transition: border-color 0.16s ease;
+}
+.color-picker-btn:hover { border-color: var(--accent); }
+.color-picker-btn input[type="color"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.color-picker-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid rgba(128, 128, 128, 0.3);
+}
+.color-picker-label { font-weight: 600; }
+.color-hex {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.preview-strip {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.preview-label { font-size: 12.5px; font-weight: 700; color: var(--text-dim); }
+.preview-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.preview-pill {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.danger-zone { border-color: rgba(255, 69, 58, 0.38) !important; }
+
 .chip-row { display:flex; flex-wrap:wrap; gap:8px; }
 .chip {
-  border: 1px solid var(--border); background: var(--bg); color: var(--text-dim);
+  border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text-dim);
   padding: 8px 14px; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 600;
+  transition: all 0.16s ease;
 }
 .chip:hover { border-color: var(--accent); color: var(--text); }
 .chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
@@ -663,7 +1239,7 @@ async function confirmDeleteAccount() {
 .switch-label { font-size:14px; color:var(--text); }
 .switch-desc { font-size:12px; color:var(--text-muted); line-height:1.45; }
 .meta-top { margin-bottom: 8px; }
-.provider-block { margin-top: 12px; border:1px solid var(--border); border-radius:8px; padding:10px 12px; background:#0a0a0a; }
+.provider-block { margin-top: 12px; border:1px solid var(--border); border-radius:12px; padding:12px 14px; background:var(--bg-surface); }
 .provider-block.dim { opacity: 0.55; pointer-events: none; }
 .provider-title { font-weight:700; font-size:13px; margin-bottom:4px; }
 .provider-note { font-size:12px; color:var(--text-muted); margin:0 0 10px; line-height:1.5; }
@@ -673,8 +1249,63 @@ async function confirmDeleteAccount() {
 .provider-info { display:flex; flex-direction:column; gap:2px; min-width:0; }
 .provider-name { font-weight:700; font-size:14px; }
 .provider-desc { font-size:12px; color:var(--text-muted); }
-.provider-detail { margin-top:10px; padding:10px 12px; background:var(--bg-hover); border-radius:6px; }
+.provider-detail { margin-top:10px; padding:10px 12px; background:var(--bg-hover); border-radius:10px; }
 .detail-label { display:block; font-size:12px; color:var(--text-dim); margin-bottom:6px; }
 .adv-collapse { margin-top:14px; border:none; }
 .note.block { display:block; margin:6px 0 0; margin-left:0; }
+.lang-detected { margin:10px 0 0; font-size:12px; color:var(--text-muted); }
+
+.update-header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.update-badges { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.update-switches { margin-bottom:10px; }
+.update-meta-row { display:flex; flex-wrap:wrap; gap:8px 20px; margin:8px 0 14px; font-size:12px; color:var(--text-muted); }
+.update-actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.update-link-btn { text-decoration:none; }
+.update-release-box {
+  margin-top:14px;
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:12px 14px;
+  background:var(--bg-surface);
+}
+.update-release-box.has-new { border-color: rgba(var(--accent-rgb), 0.5); }
+.release-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+.release-ver-wrap { display:flex; align-items:center; gap:8px; }
+.release-ver { font-weight:700; font-size:14px; color:var(--accent); }
+.ignored-note { font-size:12px; color:var(--text-muted); }
+.changelog-label { font-size:12px; color:var(--text-dim); margin-bottom:6px; font-weight:600; }
+.changelog-box {
+  margin:0;
+  padding:10px 12px;
+  max-height:220px;
+  overflow:auto;
+  border-radius:10px;
+  background:var(--bg-elevated);
+  border:1px solid var(--border);
+  color:var(--text);
+  font-family: ui-monospace, Consolas, "Courier New", monospace;
+  font-size:12px;
+  line-height:1.55;
+  white-space:pre-wrap;
+  word-break:break-word;
+}
+.upgrade-intro { margin:0 0 8px; font-size:13px; color:var(--text-dim); }
+.upgrade-steps { margin:0; padding-left:20px; font-size:13px; color:var(--text-dim); line-height:1.7; }
+
+@media (max-width: 768px) {
+  .dash { flex-direction: column; }
+  .side {
+    width: 100%;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 12px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .side-title { width: 100%; padding: 6px 4px 2px; }
+  .side-item { width: auto; padding: 7px 12px; font-size: 13px; }
+  .pane { padding: 18px 14px; }
+}
 </style>

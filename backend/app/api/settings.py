@@ -1,11 +1,15 @@
+import asyncio
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 import re
 import subprocess
 import threading
-from fastapi import APIRouter, Depends, HTTPException
+import time
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from ..core.config import settings, _ENV_PATH
+from ..core.config import settings, _ENV_PATH, APP_VERSION
 from ..models.user import User
 from .deps import get_current_admin
 
@@ -177,8 +181,25 @@ class ServerSettings(BaseModel):
     # USDT renewal (admin-tunable; hot-applied, no restart)
     usdt_pay_enabled: bool = True
     usdt_pay_server: str = ""
+    app_version: str = APP_VERSION
     env_file: str = ""
     restart_required: bool = False
+
+
+class UpdateCheckResponse(BaseModel):
+    status: str  # "available" | "up_to_date" | "no_release"
+    current_version: str
+    latest_version: Optional[str] = None
+    tag_name: Optional[str] = None
+    release_name: Optional[str] = None
+    has_update: bool = False
+    release_notes: str = ""
+    published_at: Optional[str] = None
+    prerelease: bool = False
+    html_url: str
+    releases_url: str
+    checked_at: str
+    cached: bool = False
 
 
 class ServerSettingsUpdate(BaseModel):
@@ -419,9 +440,175 @@ def _current() -> ServerSettings:
             if env.get("USDT_PAY_SERVER") is not None
             else (getattr(settings, "USDT_PAY_SERVER", "") or "")
         ),
+        app_version=APP_VERSION,
         env_file=str(_ENV_PATH),
         restart_required=False,
     )
+
+
+_GITHUB_REPO = "cnsunsz/pornweb"
+_LATEST_RELEASE_API = f"https://api.github.com/repos/{_GITHUB_REPO}/releases/latest"
+_RELEASES_PAGE_URL = f"https://github.com/{_GITHUB_REPO}/releases"
+_UPDATE_CACHE_TTL_SECONDS = 600.0
+_UPDATE_CACHE: dict = {"fetched_at": 0.0, "payload": None}
+_UPDATE_LOCK_GUARD = threading.Lock()
+_UPDATE_LOCK_BY_LOOP: dict = {}
+
+
+def _get_update_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    with _UPDATE_LOCK_GUARD:
+        lock = _UPDATE_LOCK_BY_LOOP.get(loop)
+        if lock is None:
+            lock = asyncio.Lock()
+            _UPDATE_LOCK_BY_LOOP[loop] = lock
+        return lock
+
+
+def _normalize_version(raw: str) -> str:
+    return (raw or "").strip().lstrip("vV").strip()
+
+
+def _compare_versions(remote: str, local: str) -> int:
+    def _core_parts(ver: str):
+        core = re.split(r"[-+]", _normalize_version(ver), maxsplit=1)[0]
+        return [int(x) for x in re.findall(r"\d+", core)]
+
+    r_parts = _core_parts(remote)
+    l_parts = _core_parts(local)
+    if not r_parts or not l_parts:
+        return 0
+    max_len = max(len(r_parts), len(l_parts))
+    r_parts.extend([0] * (max_len - len(r_parts)))
+    l_parts.extend([0] * (max_len - len(l_parts)))
+    if r_parts > l_parts:
+        return 1
+    if r_parts < l_parts:
+        return -1
+    return 0
+
+
+def _safe_github_url(url: Optional[str]) -> str:
+    u = (url or "").strip()
+    if u.startswith("https://github.com/"):
+        return u
+    return _RELEASES_PAGE_URL
+
+
+@router.get("/update-check", response_model=UpdateCheckResponse)
+async def check_for_updates(
+    force: bool = Query(False),
+    admin: User = Depends(get_current_admin),
+):
+    """Proxy GitHub Releases latest check to avoid browser CORS and rate limits (admin only)."""
+    now = time.monotonic()
+    cached_payload = _UPDATE_CACHE.get("payload")
+    if (
+        not force
+        and cached_payload is not None
+        and (now - float(_UPDATE_CACHE.get("fetched_at") or 0.0)) < _UPDATE_CACHE_TTL_SECONDS
+    ):
+        return UpdateCheckResponse(**{**cached_payload, "cached": True})
+
+    lock = _get_update_lock()
+    async with lock:
+        now = time.monotonic()
+        cached_payload = _UPDATE_CACHE.get("payload")
+        if (
+            not force
+            and cached_payload is not None
+            and (now - float(_UPDATE_CACHE.get("fetched_at") or 0.0)) < _UPDATE_CACHE_TTL_SECONDS
+        ):
+            return UpdateCheckResponse(**{**cached_payload, "cached": True})
+
+        env = _read_env(_ENV_PATH)
+        proxy = (
+            env.get("SCRAPER_PROXY")
+            if env.get("SCRAPER_PROXY") is not None
+            else (getattr(settings, "SCRAPER_PROXY", "") or "")
+        ).strip() or None
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"PornWeb/{APP_VERSION}",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        checked_at = datetime.now(timezone.utc).isoformat()
+        try:
+            async with httpx.AsyncClient(
+                timeout=10.0,
+                proxy=proxy,
+                follow_redirects=True,
+            ) as client:
+                resp = await client.get(_LATEST_RELEASE_API, headers=headers)
+        except Exception:
+            raise HTTPException(502, "检查更新失败，请稍后重试")
+
+        if resp.status_code == 404:
+            payload = {
+                "status": "no_release",
+                "current_version": APP_VERSION,
+                "latest_version": None,
+                "tag_name": None,
+                "release_name": None,
+                "has_update": False,
+                "release_notes": "",
+                "published_at": None,
+                "prerelease": False,
+                "html_url": _RELEASES_PAGE_URL,
+                "releases_url": _RELEASES_PAGE_URL,
+                "checked_at": checked_at,
+                "cached": False,
+            }
+            _UPDATE_CACHE["fetched_at"] = time.monotonic()
+            _UPDATE_CACHE["payload"] = payload
+            return UpdateCheckResponse(**payload)
+
+        if resp.status_code == 429 or (
+            resp.status_code == 403
+            and (
+                resp.headers.get("x-ratelimit-remaining") == "0"
+                or "rate limit" in (resp.text or "").lower()
+            )
+        ):
+            raise HTTPException(429, "GitHub API 请求频率受限，请稍后再试")
+
+        if resp.status_code >= 400:
+            raise HTTPException(502, "检查更新失败，请稍后重试")
+
+        try:
+            data = resp.json()
+        except Exception:
+            raise HTTPException(502, "检查更新失败，请稍后重试")
+
+        tag_name = (data.get("tag_name") or "").strip()
+        if not tag_name:
+            raise HTTPException(502, "检查更新失败，请稍后重试")
+
+        latest_version = _normalize_version(tag_name)
+        release_name = (data.get("name") or tag_name).strip()
+        body = (data.get("body") or "").strip()
+        if len(body) > 16000:
+            body = body[:16000].rstrip() + "\n..."
+        prerelease = bool(data.get("prerelease", False))
+        has_update = (not prerelease) and (_compare_versions(latest_version, APP_VERSION) > 0)
+        payload = {
+            "status": "available" if has_update else "up_to_date",
+            "current_version": APP_VERSION,
+            "latest_version": latest_version,
+            "tag_name": tag_name,
+            "release_name": release_name,
+            "has_update": has_update,
+            "release_notes": body,
+            "published_at": data.get("published_at") or None,
+            "prerelease": prerelease,
+            "html_url": _safe_github_url(data.get("html_url")),
+            "releases_url": _RELEASES_PAGE_URL,
+            "checked_at": checked_at,
+            "cached": False,
+        }
+        _UPDATE_CACHE["fetched_at"] = time.monotonic()
+        _UPDATE_CACHE["payload"] = payload
+        return UpdateCheckResponse(**payload)
 
 
 @router.get("/", response_model=ServerSettings)

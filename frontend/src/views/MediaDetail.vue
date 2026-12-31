@@ -8,10 +8,10 @@
         <div class="poster" @click="play">
           <img v-if="posterSrc" :src="posterSrc" :alt="item.title" />
           <div v-else class="ph">
-            <svg viewBox="0 0 24 24" width="48" height="48"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z" fill="#444"/></svg>
+            <svg viewBox="0 0 24 24" width="48" height="48"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z" fill="var(--text-muted)" opacity="0.55"/></svg>
           </div>
           <div class="poster-play">
-            <svg viewBox="0 0 24 24" width="28" height="28"><path d="M8 5v14l11-7z" fill="#111"/></svg>
+            <svg viewBox="0 0 24 24" width="28" height="28"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
           </div>
         </div>
         <div class="info">
@@ -32,7 +32,7 @@
           <p v-if="item.director" class="dim"><strong>{{ t('media.director') }}</strong> {{ item.director }}</p>
           <div class="btns">
             <el-button type="primary" size="large" @click="play">
-              <svg viewBox="0 0 24 24" width="18" height="18" style="margin-right:6px"><path d="M8 5v14l11-7z" fill="#111"/></svg>
+              <svg viewBox="0 0 24 24" width="18" height="18" style="margin-right:6px"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
               {{ t('media.play') }}
             </el-button>
             <el-button v-if="savedPos>0" size="large" @click="play">{{ t('media.resume', { time: fmtTime(savedPos) }) }}</el-button>
@@ -75,7 +75,7 @@
                 @error="onCastImgErr($event)"
               />
               <div class="cast-fallback" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="36" height="36"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z" fill="#555"/></svg>
+                <svg viewBox="0 0 24 24" width="36" height="36"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z" fill="var(--text-muted)" opacity="0.6"/></svg>
               </div>
             </div>
             <div class="cast-name" :title="name">{{ name }}</div>
@@ -282,19 +282,21 @@ function fmtTime(s) {
 .banner {
   position: relative;
   min-height: 340px;
-  padding: 28px 20px 32px;
+  padding: 28px 20px 36px;
   overflow: hidden;
+  background: #141418;
+  color: #f5f5f7;
 }
 .banner-img {
   position: absolute; inset: 0;
   background-size: cover; background-position: center 20%;
-  filter: brightness(0.45);
-  transform: scale(1.02);
+  filter: brightness(0.46) saturate(1.15);
+  transform: scale(1.03);
 }
 .banner-fade {
   position: absolute; inset: 0;
-  background: linear-gradient(90deg, rgba(10,10,10,0.92) 0%, rgba(10,10,10,0.55) 45%, rgba(10,10,10,0.35) 100%),
-              linear-gradient(to top, var(--bg, #0d0d0d) 0%, transparent 42%);
+  background: linear-gradient(90deg, rgba(12,12,16,0.88) 0%, rgba(12,12,16,0.58) 50%, rgba(12,12,16,0.36) 100%),
+              linear-gradient(to top, var(--bg) 0%, rgba(12,12,16,0.28) 28%, transparent 55%);
 }
 .banner-inner {
   position: relative; z-index: 1;
@@ -303,78 +305,88 @@ function fmtTime(s) {
 }
 .poster {
   flex-shrink: 0; width: 200px; position: relative;
-  border-radius: 8px; overflow: hidden;
-  box-shadow: 0 8px 28px rgba(0,0,0,0.55);
-  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 14px; overflow: hidden;
+  box-shadow: 0 14px 36px rgba(0,0,0,0.48);
+  border: 1px solid rgba(255,255,255,0.14);
   cursor: pointer;
+  transition: transform 0.25s var(--ease-spring);
 }
+.poster:hover { transform: translateY(-3px); }
 .poster img { width: 100%; display: block; aspect-ratio: 2/3; object-fit: cover; }
 .ph {
-  width: 200px; aspect-ratio: 2/3; background: #1a1a1a;
+  width: 200px; aspect-ratio: 2/3; background: var(--bg-surface);
   display: flex; align-items: center; justify-content: center;
 }
 .poster-play {
   position: absolute; inset: 0;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(0,0,0,0.4); opacity: 0; transition: opacity 0.15s;
+  background: rgba(0,0,0,0.35); opacity: 0; transition: opacity 0.2s ease;
 }
 .poster:hover .poster-play { opacity: 1; }
 .poster-play svg {
-  background: var(--accent); border-radius: 50%; padding: 12px;
+  background: var(--accent); color: var(--accent-fg); border-radius: 50%; padding: 12px;
   width: 52px; height: 52px; box-sizing: content-box;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.35);
 }
 .info { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-bottom: 4px; }
 .info h1 {
   font-size: 32px; font-weight: 800; line-height: 1.2;
-  text-shadow: 0 2px 12px rgba(0,0,0,0.6);
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(0,0,0,0.55);
 }
-.sub { color: #bbb; font-size: 14px; }
+.sub { color: rgba(255,255,255,0.78); font-size: 14px; }
 .tags { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pill {
-  display: inline-block; padding: 2px 8px; border-radius: 3px;
-  background: rgba(255,255,255,0.1); color: #eee; font-size: 12px; font-weight: 600;
+  display: inline-block; padding: 3px 10px; border-radius: 999px;
+  background: rgba(255,255,255,0.14); backdrop-filter: blur(8px);
+  color: #f5f5f7; font-size: 12px; font-weight: 600;
 }
-.pill.accent { background: var(--accent); color: #111; }
+.pill.accent { background: var(--accent); color: var(--accent-fg); }
 .rate {
   display: flex; align-items: center; gap: 4px;
   color: var(--accent); font-size: 15px; font-weight: 800;
 }
 .genre { display: flex; gap: 6px; flex-wrap: wrap; }
 .genre-chip {
-  padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.15);
-  color: #ccc; font-size: 12px;
+  padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.22);
+  background: rgba(255,255,255,0.08); backdrop-filter: blur(6px);
+  color: rgba(255,255,255,0.88); font-size: 12px;
 }
-.dim { color: #ccc; font-size: 13px; }
+.dim { color: rgba(255,255,255,0.82); font-size: 13px; }
 .dim strong { color: #fff; margin-right: 6px; }
 .btns { display: flex; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
 .parts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .part-btn {
-  border: 1px solid #444; background: rgba(0,0,0,0.35); color: #ddd;
-  padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600;
+  border: 1px solid rgba(255,255,255,0.24); background: rgba(0,0,0,0.38); color: #eee;
+  backdrop-filter: blur(8px);
+  padding: 6px 14px; border-radius: 999px; cursor: pointer; font-size: 12px; font-weight: 600;
+  transition: all 0.16s ease;
 }
-.part-btn.on, .part-btn:hover { border-color: var(--accent); color: var(--accent); }
+.part-btn.on, .part-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(var(--accent-rgb), 0.16); }
 
 .body { max-width: 1200px; margin: 0 auto; padding: 8px 20px 40px; }
 .block { margin-top: 28px; }
-.section-title { font-size: 18px; font-weight: 800; margin-bottom: 14px; }
+.section-title { font-size: 18px; font-weight: 800; margin-bottom: 14px; color: var(--text); }
 .plot p { color: var(--text-dim); font-size: 14px; line-height: 1.75; max-width: 900px; }
 
-/* Emby cast photo wall */
+/* Cast photo wall */
 .cast-scroll {
-  display: flex; gap: 14px; overflow-x: auto; padding-bottom: 8px;
+  display: flex; gap: 16px; overflow-x: auto; padding-bottom: 8px;
   scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch;
 }
 .cast-scroll::-webkit-scrollbar { height: 6px; }
-.cast-scroll::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+.cast-scroll::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
 .cast-card {
   flex: 0 0 120px; width: 120px; text-decoration: none; color: inherit;
-  scroll-snap-align: start; transition: transform 0.12s;
+  scroll-snap-align: start; transition: transform 0.2s var(--ease-spring);
 }
-.cast-card:hover { transform: translateY(-2px); }
+.cast-card:hover { transform: translateY(-3px); }
 .cast-thumb {
   position: relative; width: 120px; height: 120px;
   border-radius: 50%; overflow: hidden;
-  background: #1a1a1a; border: 2px solid #2a2a2a;
+  background: var(--bg-surface); border: 2px solid var(--border);
+  box-shadow: 0 4px 14px rgba(0,0,0,0.12);
+  transition: border-color 0.18s ease;
 }
 .cast-card:hover .cast-thumb { border-color: var(--accent); }
 .cast-thumb img {
@@ -384,7 +396,7 @@ function fmtTime(s) {
 .cast-fallback {
   position: absolute; inset: 0; z-index: 0;
   display: flex; align-items: center; justify-content: center;
-  background: linear-gradient(145deg, #1e1e1e, #151515);
+  background: var(--bg-surface);
 }
 .cast-name {
   margin-top: 8px; font-size: 13px; font-weight: 600; text-align: center;

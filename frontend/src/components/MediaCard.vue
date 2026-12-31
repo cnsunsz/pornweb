@@ -11,7 +11,7 @@
         v-show="loaded && !err"
       />
       <div v-if="!loaded && !err" class="skeleton">
-        <svg viewBox="0 0 24 24" width="28" height="28"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z" fill="#333"/></svg>
+        <svg viewBox="0 0 24 24" width="28" height="28"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z" fill="currentColor"/></svg>
       </div>
       <div v-if="err" class="fallback">
         <span>{{ item.title }}</span>
@@ -20,7 +20,7 @@
       <!-- Hover play overlay -->
       <div class="overlay">
         <div class="play-btn">
-          <svg viewBox="0 0 24 24" width="28" height="28"><path d="M8 5v14l11-7z" fill="#111"/></svg>
+          <svg viewBox="0 0 24 24" width="26" height="26"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
         </div>
       </div>
 
@@ -61,7 +61,6 @@ const err = ref(false)
 
 const posterSrc = computed(() => {
   if (!props.item) return ''
-  // Always go through /api/media/poster/{id}?token=… — never hotlink Douban/TMDB in <img>
   if (props.item.poster_url || props.item.id) return getPosterUrl(props.item.id)
   return ''
 })
@@ -91,82 +90,98 @@ const categoryLabel = computed(() => {
 </script>
 
 <style scoped>
-/* Emby-style poster card: tight radius, compact title under cover */
 .card {
   cursor: pointer;
   border-radius: var(--radius);
-  overflow: hidden;
-  transition: transform 0.12s ease;
+  transition: transform 0.24s var(--ease-spring);
 }
-.card:hover { transform: translateY(-1px); }
+.card:hover { transform: translateY(-3px); }
 
 .poster {
   position: relative;
   aspect-ratio: 2/3;
-  background: #141414;
+  background: var(--bg-surface);
   border-radius: var(--radius);
   overflow: hidden;
-  border: 1px solid rgba(255,255,255,0.04);
-  box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+  transition: border-color 0.2s ease, box-shadow 0.24s var(--ease-spring);
 }
-.card:hover .poster { border-color: var(--accent); }
-.poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card:hover .poster {
+  border-color: var(--accent);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22), 0 0 0 1px var(--accent-soft);
+}
+.poster img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+  transition: transform 0.35s var(--ease-spring);
+}
+.card:hover .poster img { transform: scale(1.035); }
+
 .skeleton, .fallback {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
 }
-.skeleton { color: #333; animation: pulse 1.5s infinite; }
-@keyframes pulse { 0%,100% { opacity: 0.3; } 50% { opacity: 0.7; } }
-.fallback { background: linear-gradient(135deg, #1a1a1a, #222); padding: 8px; }
+.skeleton { color: var(--text-muted); animation: pulse 1.5s infinite; }
+@keyframes pulse { 0%,100% { opacity: 0.35; } 50% { opacity: 0.7; } }
+.fallback { background: var(--bg-surface); padding: 10px; }
 .fallback span {
-  color: #777; font-size: 10px; text-align: center; line-height: 1.3; word-break: break-all;
+  color: var(--text-muted); font-size: 11px; text-align: center; line-height: 1.35; word-break: break-all;
 }
 
 .overlay {
   position: absolute; inset: 0;
-  background: rgba(0,0,0,0.4);
+  background: rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(2px);
   display: flex; align-items: center; justify-content: center;
-  opacity: 0; transition: opacity 0.12s;
+  opacity: 0; transition: opacity 0.2s ease;
 }
 .card:hover .overlay { opacity: 1; }
 .play-btn {
-  width: 38px; height: 38px; border-radius: 50%;
+  width: 44px; height: 44px; border-radius: 50%;
   background: var(--accent);
+  color: var(--accent-fg);
   display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 3px 12px rgba(0,0,0,0.45);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  transform: scale(0.9);
+  transition: transform 0.22s var(--ease-spring);
 }
+.card:hover .play-btn { transform: scale(1); }
 
 .duration {
-  position: absolute; right: 4px; bottom: 5px;
-  background: rgba(0,0,0,0.82); color: #fff;
-  padding: 1px 4px; border-radius: 2px;
-  font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
+  position: absolute; right: 6px; bottom: 7px;
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  padding: 2px 6px; border-radius: 6px;
+  font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums;
 }
 
 .rating {
-  position: absolute; top: 4px; left: 4px;
-  background: rgba(0,0,0,0.78); color: var(--accent);
-  padding: 1px 4px; border-radius: 2px; font-size: 10px; font-weight: 700;
-  display: flex; align-items: center; gap: 2px;
+  position: absolute; top: 6px; left: 6px;
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  padding: 2px 6px; border-radius: 6px; font-size: 10.5px; font-weight: 700;
+  display: flex; align-items: center; gap: 3px;
 }
 
 .progress {
-  position: absolute; bottom: 0; left: 0; right: 0; height: 2.5px;
-  background: rgba(255,255,255,0.16);
+  position: absolute; bottom: 0; left: 0; right: 0; height: 3px;
+  background: rgba(255, 255, 255, 0.22);
 }
-.bar { height: 100%; background: var(--accent); }
+.bar { height: 100%; background: var(--accent); border-radius: 0 2px 2px 0; }
 
-.info { padding: 5px 1px 0; }
+.info { padding: 8px 2px 0; }
 .title {
-  font-size: 12px; font-weight: 600; line-height: 1.28;
-  letter-spacing: 0.01em;
+  font-size: 13px; font-weight: 600; line-height: 1.3;
+  letter-spacing: -0.01em;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  overflow: hidden; color: #e6e6e6;
+  overflow: hidden; color: var(--text);
+  transition: color 0.15s ease;
 }
 .card:hover .title { color: var(--accent); }
 .meta {
-  font-size: 10.5px; color: var(--text-muted); margin-top: 2px;
-  display: flex; align-items: center; gap: 3px;
+  font-size: 11px; color: var(--text-muted); margin-top: 3px;
+  display: flex; align-items: center; gap: 4px;
   line-height: 1.2;
 }
 .dot { opacity: 0.55; }

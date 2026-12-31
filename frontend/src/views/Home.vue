@@ -70,7 +70,7 @@
         <MediaCard v-for="item in mediaStore.items" :key="item.id" :item="item" @click="go(item)" />
       </div>
       <div v-else-if="!mediaStore.loading" class="empty">
-        <svg viewBox="0 0 24 24" width="56" height="56"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z" fill="#333"/></svg>
+        <svg viewBox="0 0 24 24" width="56" height="56"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z" fill="var(--text-muted)" opacity="0.5"/></svg>
         <p>{{ t('home.empty') }}</p>
         <el-button type="primary" @click="$router.push('/settings?tab=libraries')" style="margin-top:12px">{{ t('home.addLib') }}</el-button>
       </div>
@@ -228,33 +228,40 @@ function onPage(p) { currentPage.value = p; loadMedia() }
 .filters { display: flex; gap: 8px; align-items: center; }
 
 .chip-row {
-  display: flex; flex-wrap: wrap; gap: 6px;
+  display: flex; flex-wrap: wrap; gap: 7px;
   padding-bottom: 2px;
 }
 .chip {
-  border: 1px solid #2a2a2a;
-  background: #161616;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  backdrop-filter: saturate(150%) blur(12px);
+  -webkit-backdrop-filter: saturate(150%) blur(12px);
   color: var(--text-dim);
-  padding: 4px 11px;
+  padding: 5px 13px;
   border-radius: 999px;
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
-  transition: all 0.12s;
+  transition: all 0.18s var(--ease-spring);
 }
-.chip:hover { border-color: var(--accent); color: var(--text); }
+.chip:hover {
+  border-color: var(--accent);
+  color: var(--text);
+  transform: translateY(-1px);
+}
 .chip.on {
   background: var(--accent);
   border-color: var(--accent);
-  color: #111;
+  color: var(--accent-fg);
+  box-shadow: 0 4px 12px rgba(var(--accent-rgb), 0.28);
 }
 .chip-n {
   margin-left: 4px;
-  opacity: 0.75;
+  opacity: 0.72;
   font-weight: 700;
 }
-.chip.on .chip-n { opacity: 0.85; }
-.chip-genre { border-style: dashed; }
+.chip.on .chip-n { opacity: 0.88; }
+.chip-genre { border-style: solid; opacity: 0.92; }
 
 .empty { text-align: center; padding: 64px 20px; color: var(--text-muted); }
 .empty p { margin-top: 12px; }

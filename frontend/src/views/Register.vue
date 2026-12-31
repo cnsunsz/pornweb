@@ -69,7 +69,7 @@ async function submit() {
 .auth-page {
   min-height: 100vh;
   display: flex; align-items: center; justify-content: center;
-  background: #050505;
+  background: var(--bg);
   padding: 24px;
   position: relative;
   overflow: hidden;
@@ -78,8 +78,8 @@ async function submit() {
   position: absolute;
   inset: -20%;
   background:
-    radial-gradient(ellipse at 32% 18%, rgba(255,163,26,0.16), transparent 42%),
-    radial-gradient(ellipse at 72% 88%, rgba(255,163,26,0.08), transparent 40%);
+    radial-gradient(ellipse at 32% 18%, rgba(var(--accent-rgb), 0.18), transparent 44%),
+    radial-gradient(ellipse at 72% 88%, rgba(var(--accent-rgb), 0.10), transparent 42%);
   animation: glow-pulse 5.5s ease-in-out infinite;
   pointer-events: none;
 }
@@ -92,10 +92,12 @@ async function submit() {
   z-index: 1;
   width: 400px; max-width: 100%;
   padding: 36px 32px;
-  background: #121212;
-  border: 1px solid #2a2a2a;
-  border-radius: 10px;
-  box-shadow: 0 20px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,163,26,0.04);
+  background: var(--bg-card);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  box-shadow: var(--shadow-card), 0 0 0 1px rgba(var(--accent-rgb), 0.05);
   animation: card-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes card-in {

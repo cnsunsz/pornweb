@@ -1,10 +1,12 @@
+import asyncio
 import os
 from pathlib import Path
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from pydantic import BaseModel
 from typing import Optional, List
+from ..core.config import settings
 from ..core.database import get_db
 from ..models.library import MediaLibrary
 from ..models.media import MediaItem
@@ -59,6 +61,135 @@ def _to_out(
         count=count, poster_id=poster_id,
         scan_status=scan_status, scan_message=scan_message, scan_found=scan_found,
     )
+
+
+class DirEntryOut(BaseModel):
+    name: str
+    path: str
+
+
+class RootEntryOut(BaseModel):
+    label: str
+    path: str
+
+
+class BrowseOut(BaseModel):
+    path: str
+    parent: Optional[str] = None
+    roots: List[RootEntryOut] = []
+    dirs: List[DirEntryOut] = []
+    video_count: int = 0
+
+
+_BROWSE_SKIP_ROOT = {"proc", "sys", "dev", "run", "boot", "snap", "lost+found"}
+_VIDEO_EXTS = {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".ts", ".m4v", ".webm"}
+
+
+def _collect_roots(db_lib_paths: List[str]) -> List[dict]:
+    candidates = [
+        ("Cloudflare R2", "/media-r2"),
+        ("腾讯云 COS", "/media-cos"),
+        ("123 网盘", "/media"),
+        ("默认媒体目录", settings.MEDIA_ROOT or ""),
+        ("挂载目录 /mnt", "/mnt"),
+        ("根目录 /", "/"),
+    ]
+    for lp in db_lib_paths:
+        if lp:
+            candidates.append((Path(lp).name or lp, lp))
+
+    seen = set()
+    roots: List[dict] = []
+    for label, raw in candidates:
+        p = (raw or "").strip()
+        if not p:
+            continue
+        norm = "/" if p == "/" else p.rstrip("/\\")
+        key = norm.lower()
+        if key in seen:
+            continue
+        try:
+            if Path(norm).is_dir():
+                seen.add(key)
+                roots.append({"label": label, "path": norm})
+        except OSError:
+            continue
+    return roots
+
+
+def _browse_dir_sync(target: str, db_lib_paths: List[str]) -> dict:
+    roots = _collect_roots(db_lib_paths)
+    raw = (target or "").strip()
+    if not raw:
+        raw = roots[0]["path"] if roots else (settings.MEDIA_ROOT or "/")
+
+    p = Path(raw)
+    try:
+        resolved = p.resolve() if p.exists() else p
+    except OSError:
+        resolved = p
+
+    if not resolved.exists() or not resolved.is_dir():
+        raise FileNotFoundError(str(raw))
+
+    cur_str = "/" if str(resolved) == "/" else str(resolved).rstrip("/\\")
+    parent_str = None
+    if resolved.parent != resolved:
+        ps = str(resolved.parent)
+        parent_str = "/" if ps == "/" else ps.rstrip("/\\")
+
+    dirs: List[dict] = []
+    video_count = 0
+    is_root = cur_str == "/"
+    try:
+        with os.scandir(resolved) as it:
+            for entry in it:
+                name = entry.name
+                if name.startswith(".") or name in ("$RECYCLE.BIN", "System Volume Information"):
+                    continue
+                if is_root and name in _BROWSE_SKIP_ROOT:
+                    continue
+                try:
+                    if entry.is_dir(follow_symlinks=True):
+                        full = "/" + name if is_root else f"{cur_str}/{name}"
+                        dirs.append({"name": name, "path": full})
+                    elif entry.is_file(follow_symlinks=True):
+                        if Path(name).suffix.lower() in _VIDEO_EXTS:
+                            video_count += 1
+                except OSError:
+                    continue
+    except PermissionError:
+        raise PermissionError(cur_str)
+
+    dirs.sort(key=lambda d: d["name"].lower())
+    return {
+        "path": cur_str,
+        "parent": parent_str,
+        "roots": roots,
+        "dirs": dirs,
+        "video_count": video_count,
+    }
+
+
+@router.get("/browse", response_model=BrowseOut)
+async def browse_directories(
+    path: str = Query("", description="Directory path to list"),
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+):
+    """Admin-only server directory picker for creating media libraries."""
+    lib_paths = [
+        x for (x,) in db.execute(select(MediaLibrary.path).order_by(MediaLibrary.id)).all() if x
+    ]
+    try:
+        data = await asyncio.to_thread(_browse_dir_sync, path, lib_paths)
+    except FileNotFoundError:
+        raise HTTPException(404, f"目录不存在: {path}")
+    except PermissionError:
+        raise HTTPException(403, f"无权限访问目录: {path}")
+    except OSError as exc:
+        raise HTTPException(400, f"无法读取目录: {exc}")
+    return BrowseOut(**data)
 
 
 @router.get("/", response_model=List[LibraryOut])

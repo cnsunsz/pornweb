@@ -26,14 +26,27 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import zhTw from 'element-plus/es/locale/lang/zh-tw'
 import en from 'element-plus/es/locale/lang/en'
 import ja from 'element-plus/es/locale/lang/ja'
+import vi from 'element-plus/es/locale/lang/vi'
+import th from 'element-plus/es/locale/lang/th'
+import id from 'element-plus/es/locale/lang/id'
+import ms from 'element-plus/es/locale/lang/ms'
+import ru from 'element-plus/es/locale/lang/ru'
+import de from 'element-plus/es/locale/lang/de'
 
 const authStore = useAuthStore()
 const { locale } = useI18n()
+// Element Plus does not ship a tl/fil locale pack; Filipino falls back to English.
 const elLocale = computed(() => ({
   'zh-CN': zhCn,
   'zh-TW': zhTw,
   en,
   ja,
+  vi,
+  th,
+  id,
+  ms,
+  ru,
+  de,
 }[locale.value] || en))
 </script>
 

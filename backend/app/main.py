@@ -2,7 +2,7 @@ import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from .core.config import settings
+from .core.config import settings, APP_VERSION
 from .core.database import init_db
 from .models import User, MediaItem, MediaLibrary, PlaybackProgress, ScanJob, InviteCode, UserLibraryAccess, PaymentOrder  # noqa: F401
 from .api import auth, media, users, media_folders, libraries, settings as settings_api, actors, invite_codes, payments
@@ -44,7 +44,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.APP_NAME,
-    version="2.1.29",
+    version=APP_VERSION,
     lifespan=lifespan
 )
 
@@ -69,4 +69,4 @@ app.include_router(payments.router)
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "app": settings.APP_NAME}
+    return {"status": "ok", "app": settings.APP_NAME, "version": APP_VERSION}

@@ -101,6 +101,10 @@ export function updateLibrary(id, data) {
   return api.put(`/libraries/${id}`, data)
 }
 
+export function browseDirectories(path = '') {
+  return api.get('/libraries/browse', { params: path ? { path } : {} })
+}
+
 export function saveProgress(id, data) {
   return api.put(`/media/progress/${id}`, data)
 }

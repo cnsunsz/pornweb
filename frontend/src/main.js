@@ -7,9 +7,11 @@ import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import App from './App.vue'
 import router from './router'
 import { i18n, detectLocale } from './i18n'
+import { initTheme } from './composables/useTheme'
 import './assets/main.css'
 
 document.documentElement.lang = detectLocale()
+initTheme()
 
 const app = createApp(App)
 

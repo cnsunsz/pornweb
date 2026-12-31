@@ -27,9 +27,15 @@
     <el-card>
       <template #header><span class="ch">{{ t('lib.add') }}</span></template>
       <div class="add-form">
-        <el-input v-model="libPath" :placeholder="t('lib.pathPh')" size="large" clearable>
-          <template #prepend>{{ t('lib.path') }}</template>
-        </el-input>
+        <div class="path-picker-group">
+          <el-input v-model="libPath" :placeholder="t('lib.pathPh')" size="large" clearable>
+            <template #prepend>{{ t('lib.path') }}</template>
+          </el-input>
+          <el-button size="large" class="browse-trigger" @click="openBrowser">
+            <svg viewBox="0 0 24 24" width="16" height="16" style="margin-right:5px" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            {{ t('browse.btn') }}
+          </el-button>
+        </div>
         <el-input v-model="libName" :placeholder="t('lib.namePh')" size="large" style="width:180px" />
         <el-select v-model="libType" size="large" style="width:100px">
           <el-option :label="t('home.movie')" value="movie" /><el-option :label="t('home.show')" value="tvshow" /><el-option :label="t('lib.mixed')" value="mixed" />
@@ -99,7 +105,7 @@
         </el-table-column>
         <el-table-column prop="year" :label="t('lib.year')" width="65" />
         <el-table-column :label="t('lib.rating')" width="60">
-          <template #default="{row}"><span v-if="row.rating" style="color:#f0c040">{{ row.rating.toFixed(1) }}</span><span v-else style="color:#444">-</span></template>
+          <template #default="{row}"><span v-if="row.rating" style="color:var(--accent);font-weight:700">{{ row.rating.toFixed(1) }}</span><span v-else style="color:var(--text-muted)">-</span></template>
         </el-table-column>
         <el-table-column :label="t('lib.size')" width="80">
           <template #default="{row}">{{ fmtSize(row.file_size) }}</template>
@@ -117,19 +123,143 @@
         <el-pagination :current-page="pg" :page-size="store.pageSize" :total="store.total" layout="total,prev,pager,next" @current-change="p=>{pg=p;store.page=p;store.fetchList()}" background small />
       </div>
     </el-card>
+
+    <!-- Server Directory Browser Dialog -->
+    <el-dialog
+      v-model="browseOpen"
+      :title="t('browse.title')"
+      width="620px"
+      class="browse-dialog"
+      :close-on-click-modal="true"
+    >
+      <div class="browse-wrap" v-loading="browseLoading">
+        <div v-if="browseData.roots.length" class="browse-roots">
+          <div class="browse-section-label">{{ t('browse.roots') }}</div>
+          <div class="root-chips">
+            <button
+              v-for="r in browseData.roots"
+              :key="r.path"
+              type="button"
+              class="root-chip"
+              :class="{ on: browseData.path === r.path || (r.path !== '/' && browseData.path.startsWith(r.path + '/')) }"
+              @click="loadBrowseDir(r.path)"
+            >
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+              <span>{{ r.label }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="browse-bar">
+          <el-button
+            size="small"
+            :disabled="!browseData.parent"
+            @click="browseData.parent && loadBrowseDir(browseData.parent)"
+          >
+            ↑ {{ t('browse.up') }}
+          </el-button>
+          <div class="browse-path" :title="browseData.path">{{ browseData.path || '/' }}</div>
+          <span v-if="browseData.video_count > 0" class="browse-vid-badge">
+            {{ t('browse.videosHere', { n: browseData.video_count }) }}
+          </span>
+        </div>
+
+        <div class="browse-list">
+          <button
+            v-for="d in browseData.dirs"
+            :key="d.path"
+            type="button"
+            class="dir-row"
+            @click="loadBrowseDir(d.path)"
+          >
+            <svg class="dir-ic" viewBox="0 0 24 24" width="18" height="18"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" fill="var(--accent)"/></svg>
+            <span class="dir-name">{{ d.name }}</span>
+            <svg class="dir-arrow" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+          <div v-if="!browseLoading && !browseData.dirs.length" class="browse-empty">
+            {{ t('browse.empty') }}
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <div class="browse-foot">
+          <span class="browse-foot-path">{{ t('browse.current') }}: <code>{{ browseData.path }}</code></span>
+          <div class="browse-foot-btns">
+            <el-button @click="browseOpen = false">{{ t('browse.cancel') }}</el-button>
+            <el-button type="primary" :disabled="!browseData.path" @click="confirmBrowseDir">
+              {{ t('browse.selectCurrent') }}
+            </el-button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
   </div>
 </template>
 <script setup>
 import { ref, computed, reactive, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMediaStore } from '@/stores/media'
-import { scanMedia, deleteMedia, getPosterUrl, getLibraries, createLibrary, deleteLibrary, scanLibrary, updateLibrary, getScanStatus } from '@/api/media'
+import { scanMedia, deleteMedia, getPosterUrl, getLibraries, createLibrary, deleteLibrary, scanLibrary, updateLibrary, getScanStatus, browseDirectories } from '@/api/media'
 import { ElMessage, ElMessageBox } from 'element-plus'
 const { t } = useI18n()
 const store = useMediaStore()
 const libs = ref([])
 const libPath = ref(''); const libName = ref(''); const libType = ref('movie')
 const scanning = ref(false); const scanResult = ref(null); const pg = ref(1)
+const browseOpen = ref(false)
+const browseLoading = ref(false)
+const browseData = reactive({
+  path: '',
+  parent: null,
+  roots: [],
+  dirs: [],
+  video_count: 0,
+})
+
+async function openBrowser() {
+  browseOpen.value = true
+  await loadBrowseDir(libPath.value.trim())
+}
+
+async function loadBrowseDir(targetPath = '') {
+  browseLoading.value = true
+  try {
+    const res = await browseDirectories(targetPath)
+    const d = res.data || {}
+    browseData.path = d.path || ''
+    browseData.parent = d.parent || null
+    browseData.roots = d.roots || []
+    browseData.dirs = d.dirs || []
+    browseData.video_count = Number(d.video_count) || 0
+  } catch (e) {
+    // If typed path didn't exist, fall back to default root
+    if (targetPath) {
+      try {
+        const res2 = await browseDirectories('')
+        const d2 = res2.data || {}
+        browseData.path = d2.path || ''
+        browseData.parent = d2.parent || null
+        browseData.roots = d2.roots || []
+        browseData.dirs = d2.dirs || []
+        browseData.video_count = Number(d2.video_count) || 0
+        return
+      } catch {}
+    }
+    ElMessage.error(e.response?.data?.detail || t('browse.loadFail'))
+  } finally {
+    browseLoading.value = false
+  }
+}
+
+function confirmBrowseDir() {
+  if (!browseData.path) return
+  libPath.value = browseData.path
+  if (!libName.value.trim()) {
+    const parts = browseData.path.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean)
+    if (parts.length) libName.value = parts[parts.length - 1]
+  }
+  browseOpen.value = false
+}
 /** @type {import('vue').Reactive<Record<string|number, object>>} */
 const scanByLib = reactive({})
 const polling = new Set()
@@ -368,14 +498,16 @@ onMounted(async () => {
 .admin { display:flex; flex-direction:column; gap:20px; max-width:1100px; }
 .admin h2 { font-size:22px; }
 .ch { font-weight:600; }
-.add-form { display:flex; gap:10px; flex-wrap:wrap; }
-.add-form .el-input { flex:1; min-width:200px; }
+.add-form { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+.path-picker-group { display:flex; gap:8px; flex:1; min-width:260px; align-items:center; }
+.path-picker-group .el-input { flex:1; min-width:160px; }
+.browse-trigger { flex-shrink:0; display:inline-flex; align-items:center; }
 .lib-list { display:flex; flex-direction:column; gap:10px; }
 .lib-item {
   display:flex; flex-direction:column; gap:10px;
-  padding:12px 16px; background:var(--bg); border-radius:8px; border:1px solid var(--border);
+  padding:14px 16px; background:var(--bg-elevated); border-radius:12px; border:1px solid var(--border);
 }
-.lib-item.scanning { border-color: rgba(0,164,220,.45); box-shadow: 0 0 0 1px rgba(0,164,220,.12); }
+.lib-item.scanning { border-color: rgba(var(--accent-rgb), 0.45); box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.14); }
 .lib-main { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 .lib-info { display:flex; align-items:center; gap:12px; min-width:0; }
 .lib-text { min-width:0; }
@@ -396,11 +528,78 @@ onMounted(async () => {
 
 .scan-sticky {
   position: sticky; top: 0; z-index: 20;
-  padding: 12px 14px; border-radius: 8px;
-  background: rgba(20,20,20,.92); border: 1px solid rgba(0,164,220,.35);
-  backdrop-filter: blur(8px);
+  padding: 12px 14px; border-radius: 12px;
+  background: var(--glass-bg); border: 1px solid rgba(var(--accent-rgb), 0.35);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
 }
 .scan-sticky-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
 .scan-sticky-title { font-size:13px; font-weight:600; color:var(--accent); }
 .scan-sticky-pct { font-size:13px; font-weight:700; color:var(--accent); font-variant-numeric:tabular-nums; }
+
+/* Directory browser modal */
+.browse-wrap { display:flex; flex-direction:column; gap:12px; min-height:240px; }
+.browse-section-label { font-size:11.5px; font-weight:700; color:var(--text-muted); margin-bottom:6px; letter-spacing:0.03em; }
+.root-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.root-chip {
+  display:inline-flex; align-items:center; gap:5px;
+  padding:5px 11px; border-radius:999px;
+  border:1px solid var(--border); background:var(--bg-surface);
+  color:var(--text-dim); font-size:12px; font-weight:600; cursor:pointer;
+  transition: all 0.16s ease;
+}
+.root-chip:hover { border-color:var(--accent); color:var(--text); }
+.root-chip.on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+
+.browse-bar {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+  padding:8px 10px; border-radius:10px;
+  background:var(--bg-surface); border:1px solid var(--border);
+}
+.browse-path {
+  flex:1; min-width:140px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size:12.5px; color:var(--text);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.browse-vid-badge {
+  font-size:11px; font-weight:700;
+  padding:2px 9px; border-radius:999px;
+  background:var(--accent-soft); color:var(--accent);
+  white-space:nowrap;
+}
+
+.browse-list {
+  max-height:300px; overflow-y:auto;
+  border:1px solid var(--border); border-radius:12px;
+  background:var(--bg-elevated);
+  padding:4px;
+}
+.dir-row {
+  display:flex; align-items:center; gap:10px;
+  width:100%; padding:9px 12px; border:0; border-radius:9px;
+  background:transparent; color:var(--text);
+  cursor:pointer; text-align:left; font-size:13.5px; font-weight:500;
+  transition: background 0.14s ease;
+}
+.dir-row:hover { background:var(--bg-hover); }
+.dir-ic { flex-shrink:0; }
+.dir-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dir-arrow { flex-shrink:0; color:var(--text-muted); }
+.browse-empty {
+  text-align:center; padding:36px 16px; font-size:13px; color:var(--text-muted);
+}
+
+.browse-foot {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; width:100%;
+}
+.browse-foot-path {
+  font-size:12px; color:var(--text-muted);
+  max-width:300px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.browse-foot-path code {
+  color:var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.browse-foot-btns { display:flex; gap:8px; margin-left:auto; }
 </style>
