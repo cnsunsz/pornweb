@@ -178,6 +178,7 @@ def scan_directory(
     folder: str = "",
     category_hint: str = "",
     progress_cb: ProgressCb = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
 ) -> Dict:
     folder = (folder or "").strip()
 
@@ -189,6 +190,14 @@ def scan_directory(
         scan_path = Path(media_root)
 
     notify = _ThrottledProgress(progress_cb)
+
+    def cancelled() -> bool:
+        if cancel_check:
+            try:
+                return bool(cancel_check())
+            except Exception:
+                return False
+        return False
 
     try:
         path_ok = scan_path.exists()
@@ -228,6 +237,8 @@ def scan_directory(
 
     # ── Phase 1: discover & upsert rows quickly ──────────────────────────
     for root, dirs, files in os.walk(scan_path, onerror=onerror):
+        if cancelled():
+            return {"added": added, "updated": updated, "total": added + updated, "removed": 0, "found": added + updated, "cancelled": True}
         dirs[:] = [d for d in dirs if not _should_skip(d)]
         root_path = Path(root)
         dir_key = str(root_path)
@@ -368,6 +379,8 @@ def scan_directory(
     })
 
     for idx, work in enumerate(pending_meta, start=1):
+        if cancelled():
+            return {"added": added, "updated": updated, "total": added + updated, "removed": 0, "found": total_found, "cancelled": True}
         existing: MediaItem = work["item"]
         all_parts: List[Path] = work["all_parts"]
         nfo_path: Optional[Path] = work["nfo_path"]
@@ -488,6 +501,8 @@ def scan_directory(
             "message": f"正在云端刮削（0/{scrape_total}）",
         })
         for idx, item in enumerate(scrape_targets, start=1):
+            if cancelled():
+                return {"added": added, "updated": updated, "total": added + updated, "removed": 0, "found": total_found, "cancelled": True}
             display = (item.title or item.filename or "")[:80]
             notify({
                 "phase": "scrape",
@@ -517,6 +532,9 @@ def scan_directory(
             "processed": scrape_total,
             "message": f"云端刮削完成：补充 {scraped}/{scrape_total}",
         })
+
+    if cancelled():
+        return {"added": added, "updated": updated, "total": added + updated, "removed": 0, "found": total_found, "cancelled": True}
 
     notify({
         "phase": "cleanup",
@@ -565,19 +583,43 @@ def scan_directory(
     return result
 
 
+def _path_matches_prefix(val: str, norm_prefix: str) -> bool:
+    if not val or not norm_prefix:
+        return False
+    v = val.replace("\\", "/").rstrip("/")
+    p = norm_prefix.replace("\\", "/").rstrip("/")
+    vl, pl = v.lower(), p.lower()
+    return vl == pl or vl.startswith(pl + "/")
+
+
 def delete_media_by_folder(folder_path: str, db: Session) -> int:
-    """Delete all media items whose folder starts with the given path."""
-    folder_fwd = folder_path.replace("\\", "/")
-    folder_bwd = folder_path.replace("/", "\\")
-    result = db.execute(
-        select(MediaItem).where(
-            MediaItem.folder.startswith(folder_path)
-            | MediaItem.folder.startswith(folder_fwd)
-            | MediaItem.folder.startswith(folder_bwd)
-        )
-    )
-    items = result.scalars().all()
-    for item in items:
+    """Delete all media items (plus playback progress & artwork cache) under folder_path."""
+    from ..models.progress import PlaybackProgress
+    from .artwork_cache import invalidate_media_artwork
+
+    norm = (folder_path or "").replace("\\", "/").rstrip("/")
+    if not norm:
+        return 0
+
+    all_items = db.execute(select(MediaItem)).scalars().all()
+    matched = [
+        item for item in all_items
+        if _path_matches_prefix(item.folder or "", norm)
+        or _path_matches_prefix(item.file_path or "", norm)
+    ]
+    if not matched:
+        return 0
+
+    mids = [item.id for item in matched]
+    for prog in db.execute(select(PlaybackProgress).where(PlaybackProgress.media_id.in_(mids))).scalars().all():
+        db.delete(prog)
+    for item in matched:
         db.delete(item)
     db.commit()
-    return len(items)
+
+    for mid in mids:
+        try:
+            invalidate_media_artwork(mid)
+        except Exception:
+            pass
+    return len(matched)

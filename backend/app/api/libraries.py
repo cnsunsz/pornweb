@@ -13,8 +13,11 @@ from .deps import get_current_user, get_current_admin, require_media_access
 from ..services.library_acl import allowed_library_ids
 from ..services.scanner import delete_media_by_folder
 from ..services.scan_runner import (
-    start_scan, get_latest_job, job_to_dict, running_jobs_by_library,
+    start_scan, get_latest_job, job_to_dict, running_jobs_by_library, cancel_scans_for_library,
 )
+from ..services.library_watcher import forget_library_watch
+from ..models.user_library_access import UserLibraryAccess
+from ..models.scan_job import ScanJob
 
 router = APIRouter(prefix="/api/libraries", tags=["libraries"])
 
@@ -133,9 +136,22 @@ async def delete_library(
     lib = result.scalar_one_or_none()
     if not lib:
         raise HTTPException(404, "媒体库不存在")
-    removed = delete_media_by_folder(lib.path, db)
+    lib_path = lib.path
+
+    # 1. Drop pending watcher debounce & cancel any running scans BEFORE deleting rows
+    forget_library_watch(lib.id, lib_path)
+    cancel_scans_for_library(lib.id, lib_path)
+
+    # 2. Remove library + ACL + scan_jobs first so no concurrent scan can re-discover it
+    for row in db.execute(select(UserLibraryAccess).where(UserLibraryAccess.library_id == lib.id)).scalars().all():
+        db.delete(row)
+    for row in db.execute(select(ScanJob).where(ScanJob.library_id == lib.id)).scalars().all():
+        db.delete(row)
     db.delete(lib)
     db.commit()
+
+    # 3. Delete all media items (plus playback progress & artwork cache) under this library
+    removed = delete_media_by_folder(lib_path, db)
     return {"message": f"已删除媒体库，清理 {removed} 个条目", "removed": removed}
 
 

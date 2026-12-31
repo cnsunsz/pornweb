@@ -7,7 +7,8 @@ from ..core.database import get_db
 from ..models.library import MediaLibrary
 from ..models.media import MediaItem
 from ..models.user import User
-from .deps import get_current_user
+from .deps import require_media_access
+from ..services.library_acl import allowed_library_ids
 
 router = APIRouter(prefix="/api/media", tags=["folders"])
 
@@ -21,13 +22,17 @@ def _norm(p: str) -> str:
 @router.get("/folders")
 async def list_folders(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_media_access)
 ):
     """List libraries from the persisted library table (Jellyfin-style names)."""
     result = db.execute(select(MediaLibrary).order_by(MediaLibrary.id))
-    libs = result.scalars().all()
-    media_result = db.execute(select(MediaItem))
-    items = media_result.scalars().all()
+    libs = list(result.scalars().all())
+    allow = allowed_library_ids(db, user)
+    if allow is not None:
+        libs = [x for x in libs if x.id in allow]
+    media_rows = db.execute(
+        select(MediaItem.id, MediaItem.folder, MediaItem.poster_url)
+    ).all()
 
     if libs:
         folders = []
@@ -35,12 +40,12 @@ async def list_folders(
             npath = _norm(lib.path).lower()
             count = 0
             poster_id = None
-            for item in items:
-                folder = _norm(item.folder or "").lower()
+            for mid, mfolder, mposter in media_rows:
+                folder = _norm(mfolder or "").lower()
                 if folder == npath or folder.startswith(npath + os.sep.lower()) or folder.startswith(npath + "/"):
                     count += 1
-                    if poster_id is None and item.poster_url:
-                        poster_id = item.id
+                    if poster_id is None and mposter:
+                        poster_id = mid
             folders.append({
                 "id": lib.id,
                 "path": lib.path,
@@ -53,15 +58,15 @@ async def list_folders(
 
     # Fallback: no library rows yet — group by parent of each movie folder
     lib_map = {}
-    for item in items:
-        folder = _norm(item.folder or "")
+    for mid, mfolder, mposter in media_rows:
+        folder = _norm(mfolder or "")
         parent = str(Path(folder).parent) if folder else folder
         key = parent.lower()
         if key not in lib_map:
             lib_map[key] = {"path": parent, "count": 0, "poster_id": None}
         lib_map[key]["count"] += 1
-        if not lib_map[key]["poster_id"] and item.poster_url:
-            lib_map[key]["poster_id"] = item.id
+        if not lib_map[key]["poster_id"] and mposter:
+            lib_map[key]["poster_id"] = mid
     folders = []
     for info in lib_map.values():
         display = Path(info["path"]).name or info["path"]

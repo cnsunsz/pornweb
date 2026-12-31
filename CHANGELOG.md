@@ -1,5 +1,14 @@
 # Changelog
 
+## [v2.1.32] - 2026-12-31
+
+### 修复
+- **移除媒体库后主页仍显示旧片（后台扫描“复活”已删库）**：
+  - 删除媒体库前先清理 `library_watcher` 待触发防抖队列并取消该库正在运行的后台扫描线程；
+  - `scan_runner` / `scanner` 在开始及扫描各阶段实时校验媒体库是否仍存在，一旦被移除立即中止，不再将已删库条目重新写入数据库；
+  - `delete_media_by_folder` 改用严格路径前缀匹配（同时校验 `folder` 与 `file_path`），并同步清理关联的 `playback_progress`、`user_library_access`、`scan_jobs` 与本地海报缓存；
+  - 优化 `/api/media/folders` 按媒体库 ACL 过滤及按列查询，管理端删除库后同步刷新列表与分类标签。
+
 ## [v2.1.31] - 2026-12-31
 
 ### 新增

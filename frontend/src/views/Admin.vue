@@ -320,8 +320,11 @@ async function removeLib(lib) {
   await ElMessageBox.confirm(t('lib.confirmRemove', { name: lib.name }), t('lib.confirm'))
   try {
     if (lib.id) await deleteLibrary(lib.id)
-  } catch {}
-  await loadLibs(); store.fetchList(); ElMessage.success(t('lib.removed'))
+    await Promise.all([loadLibs(), store.fetchList(), store.fetchGenres().catch(() => {})])
+    ElMessage.success(t('lib.removed'))
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || t('lib.scanFail'))
+  }
 }
 async function del(row) {
   try {

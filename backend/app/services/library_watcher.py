@@ -209,12 +209,30 @@ class LibraryWatcherService:
             for meta in due_metas:
                 self._trigger(meta)
 
+    def forget_library(self, library_id: Optional[int], path: str = "") -> None:
+        norm = (path or "").replace("\\", "/").rstrip("/").lower()
+        with _lock:
+            for p in list(self._pending.keys()):
+                meta = self._pending_meta.get(p) or {}
+                p_norm = (p or "").replace("\\", "/").rstrip("/").lower()
+                if (library_id is not None and meta.get("library_id") == library_id) or (norm and p_norm == norm):
+                    self._pending.pop(p, None)
+                    self._pending_meta.pop(p, None)
+
     def _trigger(self, meta: Dict) -> None:
+        lid = meta.get("library_id")
+        if lid is not None:
+            db = SessionLocal()
+            try:
+                if db.execute(select(MediaLibrary.id).where(MediaLibrary.id == lid)).scalar_one_or_none() is None:
+                    return
+            finally:
+                db.close()
         try:
             start_scan(
                 meta["user_id"],
                 meta["path"],
-                library_id=meta.get("library_id"),
+                library_id=lid,
                 category_hint=meta.get("type") or "",
             )
             logger.info("auto-scan triggered for %s", meta.get("path"))
@@ -276,3 +294,9 @@ def stop_library_watcher() -> None:
         _watcher_instance = None
     if svc:
         svc.stop()
+
+
+def forget_library_watch(library_id: Optional[int], path: str = "") -> None:
+    svc = _watcher_instance
+    if svc:
+        svc.forget_library(library_id, path)
